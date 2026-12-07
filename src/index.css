@@ -1,0 +1,271 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Pretendard Variable", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: "Noto Serif KR", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-paper: #F9F7F2;
+  --color-linen: #F2EFE7;
+  --color-ivory: #FFFFFF;
+  --color-ink: #1F2421;
+  --color-ink-muted: #545B56;
+  --color-line: #E4DFD4;
+  --color-line-strong: #CFC8BA;
+  --color-emerald: #1B5E4B;
+  --color-emerald-dark: #144839;
+  --color-emerald-soft: #E8F3EE;
+  --color-amber: #B45309;
+  --color-amber-soft: #FEF3C7;
+  --color-rose: #991B1B;
+  --color-rose-soft: #FEF2F2;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: rgba(27, 94, 75, 0.16);
+    color: var(--color-ink);
+  }
+
+  input,
+  textarea,
+  select {
+    caret-color: var(--color-emerald);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-emerald);
+    outline-offset: 2px;
+  }
+
+  /* Subtle warm scrollbars */
+  ::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--color-linen);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #C9C1B2;
+    border-radius: 999px;
+    border: 2px solid var(--color-linen);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #A9A08E;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Modern Web Guidance: Native Modal Dialog scroll containment */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(24, 30, 26, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+/* Modern Web Guidance: Accessible Tab Indicator (shape + color, never color alone) */
+[role="tab"] {
+  position: relative;
+}
+
+[role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px 0;
+  border-block-end: 3px solid var(--color-emerald);
+  border-radius: 3px 3px 0 0;
+}
+
+/* Modern Web Guidance: Responsive Table with sticky headers & @container stacked cards */
+.book-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(680px, 72vh);
+  container-type: inline-size;
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  background: var(--color-ivory);
+}
+
+.book-review-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+
+.book-review-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.book-review-table thead th {
+  background: var(--color-linen);
+  border-bottom: 1px solid var(--color-line-strong);
+  color: var(--color-ink-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0.75rem 0.875rem;
+  white-space: nowrap;
+}
+
+.book-review-table tbody tr {
+  transition: background-color 140ms ease;
+}
+
+.book-review-table tbody tr:hover {
+  background-color: #FAF8F4;
+}
+
+.book-review-table tbody th,
+.book-review-table tbody td {
+  border-bottom: 1px solid var(--color-line);
+  padding: 0.875rem;
+  vertical-align: top;
+}
+
+.book-review-table tbody th.sticky-book-col {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: inherit;
+  font-weight: 600;
+}
+
+.book-review-table tbody tr:not(:hover) th.sticky-book-col {
+  background: var(--color-ivory);
+}
+
+.book-review-table tbody tr.row-selected:not(:hover) {
+  background-color: #F4FAF7;
+}
+
+.book-review-table tbody tr.row-selected:not(:hover) th.sticky-book-col {
+  background-color: #F4FAF7;
+}
+
+@container (width < 760px) {
+  .book-table-wrapper {
+    max-block-size: none;
+    border: none;
+    background: transparent;
+  }
+
+  .book-review-table,
+  .book-review-table tbody,
+  .book-review-table tr,
+  .book-review-table th,
+  .book-review-table td {
+    display: block;
+  }
+
+  .book-review-table thead {
+    display: none;
+  }
+
+  .book-review-table tbody tr {
+    margin-block-end: 0.875rem;
+    border: 1px solid var(--color-line);
+    border-radius: 0.75rem;
+    background: var(--color-ivory);
+    overflow: hidden;
+  }
+
+  .book-review-table tbody th.sticky-book-col {
+    position: static;
+    background: var(--color-linen) !important;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .book-review-table tbody td {
+    border-bottom: 1px dashed var(--color-line);
+    padding: 0.625rem 0.875rem;
+  }
+
+  .book-review-table tbody td:last-child {
+    border-bottom: none;
+  }
+
+  .book-review-table tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--color-ink-muted);
+    margin-bottom: 0.25rem;
+  }
+}
+
+/* A4 Worksheet Sheet Preview */
+.a4-worksheet-sheet {
+  width: 100%;
+  max-width: 794px;
+  min-height: 1040px;
+  background: #FFFFFF;
+  border: 1px solid var(--color-line-strong);
+  box-shadow: 0 10px 30px -14px rgba(31, 36, 33, 0.14);
+}
+
+/* Print Stylesheet for clean A4 classroom handouts */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #111111 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  .a4-worksheet-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    max-width: none !important;
+    min-height: auto !important;
+    padding: 0 !important;
+  }
+
+  .a4-worksheet-sheet input,
+  .a4-worksheet-sheet textarea {
+    border: none !important;
+    background: transparent !important;
+    resize: none !important;
+    padding: 0 !important;
+  }
+}
