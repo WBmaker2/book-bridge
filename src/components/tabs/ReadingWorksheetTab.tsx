@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BookOpenCheck,
   BookOpenText,
   CheckCircle2,
   Download,
@@ -23,17 +24,21 @@ import type {
   BookReviewResult,
   CommitteeDecision,
   CreativeBoxType,
+  OneBookPackage,
   ReadingWorksheet,
   TargetGradeGroup,
   WorksheetStyle,
 } from '../../types/bookBridge';
+import { OneBookProjectStudio } from './OneBookProjectStudio';
 
 interface ReadingWorksheetTabProps {
   books: BookInputRow[];
   reviews: Record<string, BookReviewResult>;
   decisions: Record<string, CommitteeDecision>;
   worksheets: Record<string, ReadingWorksheet>;
+  oneBookPackages: Record<string, OneBookPackage>;
   generatingIds: string[];
+  generatingOneBookIds: string[];
   hasApiKey: boolean;
   defaultGrade: TargetGradeGroup;
   onGenerateOne: (
@@ -49,6 +54,17 @@ interface ReadingWorksheetTabProps {
   onUpdateWorksheet: (
     bookId: string,
     updater: (prev: ReadingWorksheet) => ReadingWorksheet,
+  ) => void;
+  onGenerateOneBook: (
+    bookId: string,
+    targetGrade: TargetGradeGroup,
+    sessionCount: 4 | 6,
+    bingoSize: 3 | 4,
+    forceOffline?: boolean,
+  ) => Promise<OneBookPackage | null>;
+  onUpdateOneBook: (
+    bookId: string,
+    updater: (prev: OneBookPackage) => OneBookPackage,
   ) => void;
   onNotify: (msg: string, kind?: 'success' | 'info' | 'warning' | 'error') => void;
 }
@@ -80,12 +96,16 @@ export function ReadingWorksheetTab({
   reviews,
   decisions,
   worksheets,
+  oneBookPackages,
   generatingIds,
+  generatingOneBookIds,
   hasApiKey,
   defaultGrade,
   onGenerateOne,
   onGenerateBatchSelected,
   onUpdateWorksheet,
+  onGenerateOneBook,
+  onUpdateOneBook,
   onNotify,
 }: ReadingWorksheetTabProps) {
   const uniqueBooks = useMemo(
@@ -98,6 +118,7 @@ export function ReadingWorksheetTab({
   );
   const bookPool = selectedBooks.length > 0 ? selectedBooks : uniqueBooks;
 
+  const [studioMode, setStudioMode] = useState<'WORKSHEET' | 'ONE_BOOK'>('WORKSHEET');
   const [activeBookId, setActiveBookId] = useState<string>('');
   const [targetGrade, setTargetGrade] = useState<TargetGradeGroup>(defaultGrade);
   const [activityStyle, setActivityStyle] = useState<WorksheetStyle>('CURRICULUM');
@@ -248,6 +269,66 @@ export function ReadingWorksheetTab({
 
       {/* 우측 활동지 스튜디오 본문 */}
       <div className="space-y-4 lg:col-span-9">
+        {/* 스튜디오 2-모드 전환 바 (맞춤 독후활동지 | 온책읽기 차시 · 퀴즈 · 빙고) */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-line)] bg-[var(--color-linen)]/60 px-4 py-2.5">
+          <div className="inline-flex rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setStudioMode('WORKSHEET')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                studioMode === 'WORKSHEET'
+                  ? 'bg-[var(--color-emerald)] text-white'
+                  : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              맞춤 독후활동지
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudioMode('ONE_BOOK')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                studioMode === 'ONE_BOOK'
+                  ? 'bg-[var(--color-emerald)] text-white'
+                  : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'
+              }`}
+            >
+              <BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              온책읽기 차시 · 퀴즈 · 빙고
+              {Object.keys(oneBookPackages).length > 0 && (
+                <span
+                  className={`rounded-full px-1.5 font-mono text-[10px] tabular-nums ${
+                    studioMode === 'ONE_BOOK'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[var(--color-emerald-soft)] text-[var(--color-emerald)]'
+                  }`}
+                >
+                  {Object.keys(oneBookPackages).length}
+                </span>
+              )}
+            </button>
+          </div>
+          {activeBook && (
+            <span className="font-serif text-xs font-bold text-[var(--color-ink)]">
+              선택 도서: 『{activeBook.title}』
+            </span>
+          )}
+        </div>
+
+        {studioMode === 'ONE_BOOK' && activeBook ? (
+          <OneBookProjectStudio
+            book={activeBook}
+            review={activeReview}
+            pkg={oneBookPackages[activeBook.id]}
+            targetGrade={targetGrade}
+            isGenerating={generatingOneBookIds.includes(activeBook.id)}
+            hasApiKey={hasApiKey}
+            onGenerate={onGenerateOneBook}
+            onUpdatePackage={onUpdateOneBook}
+            onNotify={onNotify}
+          />
+        ) : (
+          <>
         {/* 상단 생성 옵션 & 출력 툴바 */}
         <div className="no-print rounded-2xl border border-[var(--color-line)] bg-[var(--color-ivory)] p-4">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -809,6 +890,8 @@ export function ReadingWorksheetTab({
               )}
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

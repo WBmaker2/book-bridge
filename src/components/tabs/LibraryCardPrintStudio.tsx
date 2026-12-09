@@ -1,14 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Grid2x2,
   LayoutGrid,
   Palette,
   Printer,
+  QrCode,
   Rows2,
   Scissors,
   Sparkles,
 } from 'lucide-react';
+import { resolveBookKdc } from '../../services/kdc/kdcClassifier';
+import {
+  generateQrSvgString,
+  resolveCardQrUrl,
+  type CardQrMode,
+} from '../../services/qr/qrCodeGenerator';
 import type { BookInputRow, BookReviewResult } from '../../types/bookBridge';
 
 export type CardLayoutPreset = 'GRID_2X2' | 'GRID_1X2' | 'GRID_2X3';
@@ -63,6 +70,7 @@ const THEME_STYLES: Record<
     pillText: string;
     quoteBg: string;
     quoteBorder: string;
+    qrColor: string;
   }
 > = {
   FOREST: {
@@ -76,6 +84,7 @@ const THEME_STYLES: Record<
     pillText: 'text-[#1B5E4B]',
     quoteBg: 'bg-[#F5FAF7]',
     quoteBorder: 'border-[#B8D8CA]',
+    qrColor: '#1B5E4B',
   },
   TERRACOTTA: {
     label: '따뜻한 서재',
@@ -88,6 +97,7 @@ const THEME_STYLES: Record<
     pillText: 'text-[#92400E]',
     quoteBg: 'bg-[#FFFBF2]',
     quoteBorder: 'border-[#F3D5A5]',
+    qrColor: '#7C2D12',
   },
   NAVY: {
     label: '맑은 탐구 블루',
@@ -100,6 +110,7 @@ const THEME_STYLES: Record<
     pillText: 'text-[#1E40AF]',
     quoteBg: 'bg-[#F5F8FF]',
     quoteBorder: 'border-[#BFDBFE]',
+    qrColor: '#1E3A8A',
   },
   MONO: {
     label: '잉크 절약 흑백',
@@ -112,6 +123,7 @@ const THEME_STYLES: Record<
     pillText: 'text-[#111827]',
     quoteBg: 'bg-white',
     quoteBorder: 'border-[#4B5563]',
+    qrColor: '#111827',
   },
 };
 
@@ -133,14 +145,45 @@ export function LibraryCardPrintStudio({
   const [theme, setTheme] = useState<CardThemePreset>('FOREST');
   const [bannerLabel, setBannerLabel] = useState<string>('우리 학교 도서관 · 신간 교과 연계 추천 도서');
   const [showGradeBadge, setShowGradeBadge] = useState(true);
+  const [showKdcBadge, setShowKdcBadge] = useState(true);
   const [showCurriculum, setShowCurriculum] = useState(true);
   const [showQuote, setShowQuote] = useState(true);
   const [showCutLines, setShowCutLines] = useState(true);
+  const [showQrCode, setShowQrCode] = useState(true);
+  const [qrMode, setQrMode] = useState<CardQrMode>('BOOK_SOURCE');
+  const [customQrUrl, setCustomQrUrl] = useState('');
+  const [qrSvgMap, setQrSvgMap] = useState<Record<string, { svg: string; caption: string; url: string }>>({});
 
   const meta = LAYOUT_META[layout];
   const palette = THEME_STYLES[theme];
 
   const pages = useMemo(() => chunkArray(entries, meta.perPage), [entries, meta.perPage]);
+
+  // 도서별 인라인 SVG QR 코드 생성 (외부 네트워크 호출 없음)
+  useEffect(() => {
+    if (!showQrCode) return;
+    let cancelled = false;
+
+    (async () => {
+      const next: Record<string, { svg: string; caption: string; url: string }> = {};
+      for (const { book, review } of entries) {
+        const resolved = resolveCardQrUrl(book, review, qrMode, customQrUrl);
+        try {
+          const svg = await generateQrSvgString(resolved.url, palette.qrColor);
+          next[book.id] = { svg, caption: resolved.caption, url: resolved.url };
+        } catch {
+          // ignore QR generation failure
+        }
+      }
+      if (!cancelled) {
+        setQrSvgMap(next);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entries, showQrCode, qrMode, customQrUrl, palette.qrColor]);
 
   const getDefaultQuote = (review: BookReviewResult): string => {
     if (review.reviewReason && review.reviewReason.trim().length > 0) {
@@ -282,6 +325,15 @@ export function LibraryCardPrintStudio({
             <label className="inline-flex cursor-pointer items-center gap-1.5">
               <input
                 type="checkbox"
+                checked={showKdcBadge}
+                onChange={(e) => setShowKdcBadge(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
+              />
+              KDC 분류
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
                 checked={showCurriculum}
                 onChange={(e) => setShowCurriculum(e.target.checked)}
                 className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
@@ -295,7 +347,17 @@ export function LibraryCardPrintStudio({
                 onChange={(e) => setShowQuote(e.target.checked)}
                 className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
               />
-              사서 한 줄 추천사
+              추천사
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={showQrCode}
+                onChange={(e) => setShowQrCode(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
+              />
+              <QrCode className="h-3 w-3" aria-hidden="true" />
+              QR 코드
             </label>
             <label className="inline-flex cursor-pointer items-center gap-1.5">
               <input
@@ -309,6 +371,50 @@ export function LibraryCardPrintStudio({
             </label>
           </div>
         </div>
+
+        {/* QR 연결 방식 설정 */}
+        {showQrCode && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--color-line)] bg-[var(--color-paper)] px-3.5 py-2.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--color-ink)]">
+              <QrCode className="h-3.5 w-3.5 text-[var(--color-emerald)]" aria-hidden="true" />
+              QR 연결 대상:
+            </span>
+            <div className="inline-flex rounded-lg border border-[var(--color-line-strong)] bg-[var(--color-ivory)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setQrMode('BOOK_SOURCE')}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  qrMode === 'BOOK_SOURCE'
+                    ? 'bg-[var(--color-emerald)] text-white'
+                    : 'text-[var(--color-ink-muted)]'
+                }`}
+              >
+                도서 출처·국립중앙도서관 검색
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrMode('CUSTOM_URL')}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  qrMode === 'CUSTOM_URL'
+                    ? 'bg-[var(--color-emerald)] text-white'
+                    : 'text-[var(--color-ink-muted)]'
+                }`}
+              >
+                학급 독서록 공통 URL
+              </button>
+            </div>
+            {qrMode === 'CUSTOM_URL' && (
+              <input
+                type="url"
+                value={customQrUrl}
+                onChange={(e) => setCustomQrUrl(e.target.value)}
+                placeholder="https://padlet.com/... 또는 구글 폼 독서록 주소"
+                aria-label="학급 독서록 공통 QR URL"
+                className="min-w-[240px] flex-1 rounded-lg border border-[var(--color-line-strong)] bg-white px-2.5 py-1 text-xs text-[var(--color-ink)] placeholder:text-[#8E9690] focus:border-[var(--color-emerald)]"
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* A4 도서 소개 카드 미리보기 & 인쇄 영역 */}
@@ -328,6 +434,8 @@ export function LibraryCardPrintStudio({
                   cardQuotes[book.id] !== undefined
                     ? cardQuotes[book.id]
                     : getDefaultQuote(review);
+                const kdc = resolveBookKdc(book, review);
+                const qrData = qrSvgMap[book.id];
                 const isCompact = layout === 'GRID_2X3';
                 const isPoster = layout === 'GRID_1X2';
 
@@ -344,21 +452,42 @@ export function LibraryCardPrintStudio({
                         <span className="truncate text-[11px] font-bold tracking-tight">
                           {bannerLabel || '추천 신간 도서'}
                         </span>
-                        {showGradeBadge && (
-                          <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              theme === 'MONO'
-                                ? 'border border-[#1F2937] bg-white text-[#111827]'
-                                : 'bg-white/20 text-white'
-                            }`}
-                          >
-                            {review.recommendedGrades}
-                          </span>
-                        )}
+                        <div className="flex shrink-0 items-center gap-1">
+                          {showKdcBadge && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                theme === 'MONO'
+                                  ? 'border border-[#1F2937] bg-white text-[#111827]'
+                                  : 'bg-black/15 text-white'
+                              }`}
+                            >
+                              {kdc.shortLabel}
+                            </span>
+                          )}
+                          {showGradeBadge && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                theme === 'MONO'
+                                  ? 'border border-[#1F2937] bg-white text-[#111827]'
+                                  : 'bg-white/20 text-white'
+                              }`}
+                            >
+                              {review.recommendedGrades}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* 도서명 & 서지 정보 */}
-                      <div className={isCompact ? 'space-y-2 p-3' : isPoster ? 'space-y-3 p-5' : 'space-y-2.5 p-4'}>
+                      <div
+                        className={
+                          isCompact
+                            ? 'space-y-1.5 p-3'
+                            : isPoster
+                              ? 'space-y-3 p-5'
+                              : 'space-y-2.5 p-4'
+                        }
+                      >
                         <div>
                           <h3
                             className={`font-serif font-bold leading-snug text-[#1F2421] ${
@@ -385,7 +514,7 @@ export function LibraryCardPrintStudio({
                               ? 'text-sm'
                               : isCompact
                                 ? 'line-clamp-3 text-[11px]'
-                                : 'line-clamp-4 text-xs'
+                                : 'line-clamp-3 text-xs'
                           }`}
                         >
                           {review.summary}
@@ -401,9 +530,7 @@ export function LibraryCardPrintStudio({
                                   key={idx}
                                   className={`rounded-lg px-2.5 py-1.5 ${palette.pillBg}`}
                                 >
-                                  <span
-                                    className={`text-[11px] font-bold ${palette.pillText}`}
-                                  >
+                                  <span className={`text-[11px] font-bold ${palette.pillText}`}>
                                     [{link.subject}]
                                   </span>{' '}
                                   <span className="text-[11px] font-semibold text-[#1F2421]">
@@ -421,26 +548,51 @@ export function LibraryCardPrintStudio({
                       </div>
                     </div>
 
-                    {/* 하단 사서·담임 한 줄 추천사 */}
-                    {showQuote && (
+                    {/* 하단 추천사 + QR 코드 바 */}
+                    {(showQuote || (showQrCode && qrData)) && (
                       <div
-                        className={`mx-3 mb-3 rounded-lg border px-3 py-2 ${palette.quoteBg} ${palette.quoteBorder} ${
-                          isPoster ? 'mx-5 mb-4 px-4 py-2.5' : ''
+                        className={`flex items-end gap-2.5 ${
+                          isPoster ? 'px-5 pb-4' : 'px-3 pb-3'
                         }`}
                       >
-                        <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide">
-                          <Sparkles className={`h-3 w-3 ${palette.accentText}`} aria-hidden="true" />
-                          <span className={palette.accentText}>사서·담임 추천 포인트</span>
-                        </div>
-                        <textarea
-                          rows={isCompact ? 2 : isPoster ? 2 : 2}
-                          value={quoteValue}
-                          onChange={(e) => onChangeQuote(book.id, e.target.value)}
-                          aria-label={`${book.title} 추천사`}
-                          className={`mt-1 w-full resize-none bg-transparent leading-snug text-[#1F2421] focus:bg-white focus:outline-none ${
-                            isPoster ? 'text-xs' : 'text-[11px]'
-                          }`}
-                        />
+                        {showQuote && (
+                          <div
+                            className={`min-w-0 flex-1 rounded-lg border px-2.5 py-2 ${palette.quoteBg} ${palette.quoteBorder}`}
+                          >
+                            <div className="flex items-center gap-1 text-[10px] font-bold tracking-wide">
+                              <Sparkles
+                                className={`h-3 w-3 shrink-0 ${palette.accentText}`}
+                                aria-hidden="true"
+                              />
+                              <span className={palette.accentText}>사서·담임 추천 포인트</span>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={quoteValue}
+                              onChange={(e) => onChangeQuote(book.id, e.target.value)}
+                              aria-label={`${book.title} 추천사`}
+                              className={`mt-1 w-full resize-none bg-transparent leading-snug text-[#1F2421] focus:bg-white focus:outline-none ${
+                                isPoster ? 'text-xs' : 'text-[11px]'
+                              }`}
+                            />
+                          </div>
+                        )}
+
+                        {showQrCode && qrData && (
+                          <div
+                            title={qrData.url}
+                            className="flex shrink-0 flex-col items-center rounded-lg border border-[#D6D0C4] bg-white p-1.5 text-center"
+                          >
+                            <div
+                              className={isCompact ? 'h-12 w-12' : isPoster ? 'h-16 w-16' : 'h-14 w-14'}
+                              aria-label={`${book.title} QR 코드 (${qrData.caption})`}
+                              dangerouslySetInnerHTML={{ __html: qrData.svg }}
+                            />
+                            <span className="mt-0.5 max-w-[68px] truncate text-[9px] font-semibold text-[#545B56]">
+                              {qrData.caption}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     )}
                   </article>

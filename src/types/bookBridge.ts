@@ -17,6 +17,18 @@ export type ReviewFlag =
   | 'CHECK_SENSITIVE_CONTENT'
   | 'NOT_FOUND';
 
+export type KdcMajorCode =
+  | '000'
+  | '100'
+  | '200'
+  | '300'
+  | '400'
+  | '500'
+  | '600'
+  | '700'
+  | '800'
+  | '900';
+
 export type WorksheetStyle = 'QUESTION' | 'CREATIVE' | 'CURRICULUM';
 
 export type CreativeBoxType = 'DRAW_AND_WRITE' | 'LETTER' | 'ALT_ENDING' | 'MINDMAP' | 'ESSAY';
@@ -62,6 +74,8 @@ export interface BookReviewResult {
   reviewFlag: ReviewFlag;
   reviewReason: string;
   sourceCitations: UrlCitation[];
+  kdcCode?: KdcMajorCode;
+  kdcLabel?: string;
   cachedAt?: string;
   fromCache?: boolean;
 }
@@ -97,6 +111,44 @@ export interface ReadingWorksheet {
   generatedAt?: string;
 }
 
+export type OneBookPhase = '읽기 전' | '읽기 중' | '읽기 후' | '표현·나눔';
+
+export interface OneBookSession {
+  sessionNo: number;
+  phase: OneBookPhase;
+  title: string;
+  objective: string;
+  mainActivity: string;
+  materials: string;
+}
+
+export interface ReadingQuizItem {
+  type: 'OX' | 'MCQ';
+  question: string;
+  options?: string[];
+  answer: string;
+  explanation: string;
+}
+
+export interface ReadingBingoBoard {
+  size: 3 | 4;
+  title: string;
+  instruction: string;
+  cells: string[];
+}
+
+export interface OneBookPackage {
+  bookId: string;
+  targetGrade: TargetGradeGroup;
+  sessionCount: 4 | 6;
+  unitTitle: string;
+  overview: string;
+  sessions: OneBookSession[];
+  quizItems: ReadingQuizItem[];
+  bingoBoard: ReadingBingoBoard;
+  generatedAt?: string;
+}
+
 export interface ReviewConfig {
   schoolLevel: SchoolLevel;
   targetGrades: TargetGradeGroup[];
@@ -106,6 +158,16 @@ export interface ReviewConfig {
 export interface CommitteeDecision {
   selected: boolean;
   memo: string;
+  quantity?: number;
+}
+
+export interface BudgetSettings {
+  targetBudget: number;
+  discountRatePercent: number;
+  schoolName: string;
+  meetingDate: string;
+  committeeChair: string;
+  selectionCriteria: string;
 }
 
 export interface BatchProgressState {
@@ -130,6 +192,8 @@ export interface WorkspaceSessionSnapshot {
   reviews: Record<string, BookReviewResult>;
   decisions: Record<string, CommitteeDecision>;
   worksheets: Record<string, ReadingWorksheet>;
+  oneBookPackages?: Record<string, OneBookPackage>;
   cardQuotes?: Record<string, string>;
+  budgetSettings?: BudgetSettings;
   sessionSearchCalls: number;
 }

@@ -10,7 +10,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           genai: ['@google/genai'],
-          hwpx: ['jszip', 'papaparse'],
+          hwpx: ['jszip', 'papaparse', 'qrcode'],
           vendor: ['react', 'react-dom', 'zod', 'idb'],
         },
       },

@@ -22,6 +22,14 @@ import { downloadReviewCommitteeCsv } from '../services/csv/reviewCsvExporter';
 import { runBookReviewBatchQueue } from '../services/gemini/bookBatchQueue';
 import { formatGeminiError } from '../services/gemini/geminiClient';
 import {
+  DEFAULT_BUDGET_SETTINGS,
+  clampCopyQuantity,
+} from '../services/committee/budgetCalculator';
+import {
+  buildOfflineFallbackOneBookPackage,
+  generateOneBookPackage,
+} from '../services/gemini/oneBookGenerator';
+import {
   buildOfflineFallbackWorksheet,
   generateReadingWorksheet,
 } from '../services/gemini/worksheetGenerator';
@@ -34,7 +42,9 @@ import type {
   BatchProgressState,
   BookInputRow,
   BookReviewResult,
+  BudgetSettings,
   CommitteeDecision,
+  OneBookPackage,
   OwnedBookRow,
   ReadingWorksheet,
   ReviewConfig,
@@ -95,11 +105,14 @@ export function useBookBridge() {
   const [reviews, setReviews] = useState<Record<string, BookReviewResult>>({});
   const [decisions, setDecisions] = useState<Record<string, CommitteeDecision>>({});
   const [worksheets, setWorksheets] = useState<Record<string, ReadingWorksheet>>({});
+  const [oneBookPackages, setOneBookPackages] = useState<Record<string, OneBookPackage>>({});
   const [cardQuotes, setCardQuotes] = useState<Record<string, string>>({});
+  const [budgetSettings, setBudgetSettings] = useState<BudgetSettings>(DEFAULT_BUDGET_SETTINGS);
   const [batchProgress, setBatchProgress] = useState<BatchProgressState>(INITIAL_PROGRESS);
   const [sessionSearchCalls, setSessionSearchCalls] = useState<number>(0);
   const [cacheCount, setCacheCount] = useState<number>(0);
   const [generatingWorksheetIds, setGeneratingWorksheetIds] = useState<string[]>([]);
+  const [generatingOneBookIds, setGeneratingOneBookIds] = useState<string[]>([]);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -162,7 +175,11 @@ export function useBookBridge() {
           setReviews(session.reviews ?? {});
           setDecisions(session.decisions ?? {});
           setWorksheets(session.worksheets ?? {});
+          setOneBookPackages(session.oneBookPackages ?? {});
           setCardQuotes(session.cardQuotes ?? {});
+          if (session.budgetSettings) {
+            setBudgetSettings({ ...DEFAULT_BUDGET_SETTINGS, ...session.budgetSettings });
+          }
           setSessionSearchCalls(session.sessionSearchCalls ?? 0);
         }
       } finally {
@@ -186,7 +203,9 @@ export function useBookBridge() {
         reviews,
         decisions,
         worksheets,
+        oneBookPackages,
         cardQuotes,
+        budgetSettings,
         sessionSearchCalls,
       });
     }, 350);
@@ -199,7 +218,9 @@ export function useBookBridge() {
     reviews,
     decisions,
     worksheets,
+    oneBookPackages,
     cardQuotes,
+    budgetSettings,
     sessionSearchCalls,
   ]);
 
@@ -493,10 +514,21 @@ export function useBookBridge() {
 
   const setBookMemo = useCallback((bookId: string, memo: string) => {
     setDecisions((prev) => {
-      const current = prev[bookId] ?? { selected: false, memo: '' };
+      const current = prev[bookId] ?? { selected: false, memo: '', quantity: 1 };
       return {
         ...prev,
         [bookId]: { ...current, memo },
+      };
+    });
+  }, []);
+
+  const setBookQuantity = useCallback((bookId: string, quantity: number) => {
+    const safeQty = clampCopyQuantity(quantity);
+    setDecisions((prev) => {
+      const current = prev[bookId] ?? { selected: true, memo: '', quantity: 1 };
+      return {
+        ...prev,
+        [bookId]: { ...current, quantity: safeQty },
       };
     });
   }, []);
@@ -604,14 +636,83 @@ export function useBookBridge() {
     [],
   );
 
+  const generateOneBookForBook = useCallback(
+    async (
+      bookId: string,
+      targetGrade: TargetGradeGroup,
+      sessionCount: 4 | 6,
+      bingoSize: 3 | 4,
+      forceOffline = false,
+    ): Promise<OneBookPackage | null> => {
+      const book = books.find((b) => b.id === bookId);
+      if (!book) return null;
+
+      setGeneratingOneBookIds((prev) => (prev.includes(bookId) ? prev : [...prev, bookId]));
+      try {
+        const review = reviews[bookId];
+        let created: OneBookPackage;
+
+        if (!apiKey.trim() || forceOffline) {
+          created = buildOfflineFallbackOneBookPackage(
+            book,
+            review,
+            targetGrade,
+            sessionCount,
+            bingoSize,
+          );
+          showToast(
+            `『${book.title}』 체험용 온책읽기 ${sessionCount}차시 · 퀴즈 · ${bingoSize}×${bingoSize} 빙고를 생성했습니다.`,
+            'info',
+          );
+        } else {
+          created = await generateOneBookPackage(
+            apiKey,
+            book,
+            review,
+            targetGrade,
+            sessionCount,
+            bingoSize,
+          );
+          showToast(
+            `『${book.title}』 Gemini 온책읽기 ${sessionCount}차시 · 퀴즈 · 빙고 패키지를 생성했습니다.`,
+            'success',
+          );
+        }
+
+        setOneBookPackages((prev) => ({ ...prev, [bookId]: created }));
+        return created;
+      } catch (err) {
+        showToast(formatGeminiError(err), 'error');
+        return null;
+      } finally {
+        setGeneratingOneBookIds((prev) => prev.filter((id) => id !== bookId));
+      }
+    },
+    [apiKey, books, reviews, showToast],
+  );
+
+  const updateOneBookPackage = useCallback(
+    (bookId: string, updater: (prev: OneBookPackage) => OneBookPackage) => {
+      setOneBookPackages((prev) => {
+        const existing = prev[bookId];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          [bookId]: updater(existing),
+        };
+      });
+    },
+    [],
+  );
+
   const exportCommitteeCsv = useCallback(() => {
     if (books.length === 0) {
       showToast('내보낼 도서 목록이 없습니다.', 'warning');
       return;
     }
-    downloadReviewCommitteeCsv(books, reviews, decisions);
+    downloadReviewCommitteeCsv(books, reviews, decisions, budgetSettings.discountRatePercent);
     showToast('도서선정위원회 검토표 CSV(UTF-8 BOM)를 다운로드했습니다.', 'success');
-  }, [books, decisions, reviews, showToast]);
+  }, [books, budgetSettings.discountRatePercent, decisions, reviews, showToast]);
 
   const exportBatchZip = useCallback(async () => {
     const readyItems = books
@@ -622,29 +723,42 @@ export function useBookBridge() {
         worksheet: worksheets[book.id],
       }));
 
-    if (readyItems.length === 0) {
+    const readyOneBooks = books
+      .filter((b) => Boolean(oneBookPackages[b.id]))
+      .map((book) => ({
+        book,
+        review: reviews[book.id],
+        oneBook: oneBookPackages[book.id],
+      }));
+
+    if (readyItems.length === 0 && readyOneBooks.length === 0) {
       showToast(
-        '일괄 ZIP으로 묶을 독후활동지가 아직 없습니다. [맞춤 독후활동지] 탭에서 1권 이상 생성해 주세요.',
+        '일괄 ZIP으로 묶을 독후활동지나 온책읽기 패키지가 아직 없습니다. [맞춤 독후활동지 스튜디오]에서 1권 이상 생성해 주세요.',
         'warning',
       );
       return;
     }
 
     try {
-      const zipOut = await buildBatchWorksheetsZip(readyItems, {
-        books,
-        reviews,
-        decisions,
-      });
+      const zipOut = await buildBatchWorksheetsZip(
+        readyItems,
+        {
+          books,
+          reviews,
+          decisions,
+          budgetSettings,
+        },
+        readyOneBooks,
+      );
       triggerBinaryDownload(zipOut);
       showToast(
-        `학생용/교사용 .hwpx ${readyItems.length}종 + 선정 검토표 CSV가 포함된 일괄 ZIP을 다운로드했습니다.`,
+        `활동지 ${readyItems.length}종 · 온책읽기 ${readyOneBooks.length}종 · 심의서 .hwpx 및 검토표 CSV가 포함된 일괄 ZIP을 다운로드했습니다.`,
         'success',
       );
     } catch (err) {
       showToast(`ZIP 패키지 생성 오류: ${err instanceof Error ? err.message : String(err)}`, 'error');
     }
-  }, [books, decisions, reviews, showToast, worksheets]);
+  }, [books, budgetSettings, decisions, oneBookPackages, reviews, showToast, worksheets]);
 
   const clearReviewCache = useCallback(async () => {
     await bookCacheDb.clearReviewCache();
@@ -669,6 +783,7 @@ export function useBookBridge() {
     setReviews({});
     setDecisions({});
     setWorksheets({});
+    setOneBookPackages({});
     setCardQuotes({});
     setExcelSheets([]);
     setActiveExcelSheet(null);
@@ -688,7 +803,10 @@ export function useBookBridge() {
     [books, reviews],
   );
 
-  const worksheetCount = useMemo(() => Object.keys(worksheets).length, [worksheets]);
+  const worksheetCount = useMemo(
+    () => Object.keys(worksheets).length + Object.keys(oneBookPackages).length,
+    [oneBookPackages, worksheets],
+  );
 
   return {
     apiKey,
@@ -705,11 +823,15 @@ export function useBookBridge() {
     reviews,
     decisions,
     worksheets,
+    oneBookPackages,
     cardQuotes,
+    budgetSettings,
+    setBudgetSettings,
     batchProgress,
     sessionSearchCalls,
     cacheCount,
     generatingWorksheetIds,
+    generatingOneBookIds,
     toast,
     dismissToast: () => setToast(null),
     selectedBooks,
@@ -725,12 +847,15 @@ export function useBookBridge() {
     startBatchVerification,
     pauseBatchVerification,
     toggleBookSelected,
+    setBookQuantity,
     setBookMemo,
     selectAllOkBooks,
     clearAllSelections,
     generateWorksheetForBook,
     generateWorksheetsForSelected,
     updateWorksheet,
+    generateOneBookForBook,
+    updateOneBookPackage,
     setCardQuote,
     exportCommitteeCsv,
     exportBatchZip,

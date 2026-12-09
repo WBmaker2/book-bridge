@@ -239,11 +239,15 @@ export default function App() {
                 books={state.books}
                 reviews={state.reviews}
                 decisions={state.decisions}
+                budgetSettings={state.budgetSettings}
+                onChangeBudgetSettings={state.setBudgetSettings}
                 onToggleSelect={state.toggleBookSelected}
+                onChangeQuantity={state.setBookQuantity}
                 onChangeMemo={state.setBookMemo}
                 onSelectAllOk={state.selectAllOkBooks}
                 onClearAllSelections={state.clearAllSelections}
                 onGoToWorksheetTab={() => setActiveTab('WORKSHEET')}
+                onNotify={state.showToast}
               />
             )}
           </div>
@@ -277,12 +281,16 @@ export default function App() {
                 reviews={state.reviews}
                 decisions={state.decisions}
                 worksheets={state.worksheets}
+                oneBookPackages={state.oneBookPackages}
                 generatingIds={state.generatingWorksheetIds}
+                generatingOneBookIds={state.generatingOneBookIds}
                 hasApiKey={Boolean(state.apiKey)}
                 defaultGrade={state.config.targetGrades[0] ?? '초등 고(5~6)'}
                 onGenerateOne={state.generateWorksheetForBook}
                 onGenerateBatchSelected={state.generateWorksheetsForSelected}
                 onUpdateWorksheet={state.updateWorksheet}
+                onGenerateOneBook={state.generateOneBookForBook}
+                onUpdateOneBook={state.updateOneBookPackage}
                 onNotify={state.showToast}
               />
             )}

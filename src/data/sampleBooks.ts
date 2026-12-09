@@ -35,6 +35,8 @@ export const SAMPLE_DEMO_REVIEWS: Record<string, BookReviewResult> = {
   'book-1': {
     bookId: 'book-1',
     verificationStatus: 'VERIFIED',
+    kdcCode: '800',
+    kdcLabel: '800 문학',
     summary:
       '세상에 마지막 하나 남은 흰바위코뿔소 노든과 버려진 알에서 태어난 어린 펭귄이 바다를 향해 함께 걸어가는 연대와 성장의 동화입니다. 상실의 아픔을 딛고 서로의 빛이 되어 주는 깊은 울림을 전합니다.',
     recommendedGrades: '초등 4~6학년',
@@ -132,6 +134,8 @@ export const SAMPLE_DEMO_REVIEWS: Record<string, BookReviewResult> = {
   'book-5': {
     bookId: 'book-5',
     verificationStatus: 'VERIFIED',
+    kdcCode: '400',
+    kdcLabel: '400 과학',
     summary:
       '지구 온난화와 이상 기후의 원인을 어린이·청소년 눈높이에서 쉽게 설명하고, 일상·학교·지역사회에서 실천할 수 있는 탄소 중립 행동 수칙을 정리한 환경 교양서입니다.',
     recommendedGrades: '초등 4~6학년',
@@ -205,6 +209,8 @@ export const SAMPLE_DEMO_REVIEWS: Record<string, BookReviewResult> = {
   'book-9': {
     bookId: 'book-9',
     verificationStatus: 'PARTIAL',
+    kdcCode: '000',
+    kdcLabel: '000 총류',
     summary:
       '생활 속 추천 시스템과 길 찾기 사례를 통해 인공지능과 알고리즘의 기본 원리를 어린이 눈높이로 풀어낸 디지털 리터러시 교양 도서입니다.',
     recommendedGrades: '초등 4~6학년',

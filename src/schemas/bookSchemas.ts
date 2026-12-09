@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+const KDC_CODE_ENUM = ['000', '100', '200', '300', '400', '500', '600', '700', '800', '900'] as const;
+
 /**
- * Stage 1: 신간 도서 배치 검증 & 교과 매칭 JSON Schema (Gemini Interactions API response_format용)
+ * Stage 1: 신간 도서 배치 검증 & 교과 매칭 + KDC 주제 분류 JSON Schema
  */
 export const bookBatchReviewJsonSchema = {
   type: 'object',
@@ -31,6 +33,12 @@ export const bookBatchReviewJsonSchema = {
             type: 'string',
             description:
               '권장 학년군 (예: "초등 3~4학년", "초등 5~6학년", "중등 1~2학년", 확인 불가 시 "확인 불가")',
+          },
+          kdcCode: {
+            type: 'string',
+            enum: [...KDC_CODE_ENUM],
+            description:
+              '한국십진분류법(KDC) 대분류 코드: 000(총류), 100(철학), 200(종교), 300(사회과학), 400(자연과학), 500(기술과학), 600(예술), 700(언어), 800(문학), 900(역사)',
           },
           curriculumLinks: {
             type: 'array',
@@ -108,6 +116,7 @@ export const bookReviewItemZodSchema = z.object({
   verificationStatus: z.enum(['VERIFIED', 'PARTIAL', 'NOT_FOUND']),
   summary: z.string().default(''),
   recommendedGrades: z.string().default('확인 불가'),
+  kdcCode: z.enum(KDC_CODE_ENUM).optional(),
   curriculumLinks: z.array(curriculumLinkZodSchema).max(4).default([]),
   reviewFlag: z.enum(['OK', 'CHECK_AGE_FIT', 'CHECK_SENSITIVE_CONTENT', 'NOT_FOUND']),
   reviewReason: z.string().default(''),
@@ -234,5 +243,112 @@ export const readingWorksheetZodSchema = z.object({
   }),
 });
 
+/**
+ * Stage 2B: 한 학기 한 권 읽기(온책읽기) 차시별 수업 패키지 + 독서 퀴즈 + 독서 빙고 JSON Schema
+ */
+export const oneBookPackageJsonSchema = {
+  type: 'object',
+  properties: {
+    unitTitle: {
+      type: 'string',
+      description: '온책읽기 프로젝트 단원명 (예: 함께 걷는 용기 — 『긴긴밤』 온책읽기 프로젝트)',
+    },
+    overview: {
+      type: 'string',
+      description: '전체 차시 수업 설계 방향과 교육적 기대 효과 2문장',
+    },
+    sessions: {
+      type: 'array',
+      description: '요청된 차시 수(4차시 또는 6차시)에 맞춘 읽기 전-중-후-표현·나눔 차시별 수업 계획',
+      items: {
+        type: 'object',
+        properties: {
+          sessionNo: { type: 'integer', description: '차시 번호 (1부터 시작)' },
+          phase: {
+            type: 'string',
+            enum: ['읽기 전', '읽기 중', '읽기 후', '표현·나눔'],
+            description: '온책읽기 단계',
+          },
+          title: { type: 'string', description: '차시 주제명' },
+          objective: { type: 'string', description: '학습 목표 1문장' },
+          mainActivity: { type: 'string', description: '학생 중심 주요 활동 내용 2~3문장' },
+          materials: { type: 'string', description: '준비물 (예: 도서, 포스트잇, 활동지)' },
+        },
+        required: ['sessionNo', 'phase', 'title', 'objective', 'mainActivity', 'materials'],
+      },
+    },
+    quizItems: {
+      type: 'array',
+      description: '학급 독서 골든벨용 OX 및 4지선다 퀴즈 6~8문항',
+      items: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['OX', 'MCQ'], description: 'OX 퀴즈 또는 4지선다(MCQ)' },
+          question: { type: 'string', description: '책의 핵심 내용을 확인하는 명확한 질문' },
+          options: {
+            type: 'array',
+            description: 'MCQ인 경우 보기 4개, OX인 경우 ["O", "X"]',
+            items: { type: 'string' },
+          },
+          answer: { type: 'string', description: '정답 (예: "O", "X", 또는 보기 번호/내용)' },
+          explanation: { type: 'string', description: '교사용 정답 해설 1문장' },
+        },
+        required: ['type', 'question', 'options', 'answer', 'explanation'],
+      },
+    },
+    bingoBoard: {
+      type: 'object',
+      description: '학급 독서 빙고판 (3x3은 9칸, 4x4는 16칸)',
+      properties: {
+        title: { type: 'string', description: '독서 빙고판 제목' },
+        instruction: { type: 'string', description: '학생 활동 안내 1~2문장' },
+        cells: {
+          type: 'array',
+          description: '도서 내용과 연결된 짧고 흥미로운 독서 미션/키워드 칸 (정확히 9개 또는 16개)',
+          items: { type: 'string' },
+        },
+      },
+      required: ['title', 'instruction', 'cells'],
+    },
+  },
+  required: ['unitTitle', 'overview', 'sessions', 'quizItems', 'bingoBoard'],
+} as const;
+
+export const oneBookPackageZodSchema = z.object({
+  unitTitle: z.string().min(1),
+  overview: z.string().min(1),
+  sessions: z
+    .array(
+      z.object({
+        sessionNo: z.number().int().min(1),
+        phase: z.enum(['읽기 전', '읽기 중', '읽기 후', '표현·나눔']),
+        title: z.string().min(1),
+        objective: z.string().min(1),
+        mainActivity: z.string().min(1),
+        materials: z.string().default('도서, 필기도구'),
+      }),
+    )
+    .min(3)
+    .max(8),
+  quizItems: z
+    .array(
+      z.object({
+        type: z.enum(['OX', 'MCQ']),
+        question: z.string().min(1),
+        options: z.array(z.string()).optional().default([]),
+        answer: z.string().min(1),
+        explanation: z.string().default(''),
+      }),
+    )
+    .min(4)
+    .max(12),
+  bingoBoard: z.object({
+    title: z.string().min(1),
+    instruction: z.string().min(1),
+    cells: z.array(z.string().min(1)).min(9).max(16),
+  }),
+});
+
 export type Stage1BatchReviewPayload = z.infer<typeof bookBatchReviewZodSchema>;
 export type Stage2WorksheetPayload = z.infer<typeof readingWorksheetZodSchema>;
+export type Stage2BOneBookPayload = z.infer<typeof oneBookPackageZodSchema>;

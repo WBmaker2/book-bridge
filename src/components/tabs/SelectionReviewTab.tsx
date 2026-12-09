@@ -14,18 +14,26 @@ import {
 import type {
   BookInputRow,
   BookReviewResult,
+  BudgetSettings,
   CommitteeDecision,
 } from '../../types/bookBridge';
+import { clampCopyQuantity } from '../../services/committee/budgetCalculator';
+import { resolveBookKdc } from '../../services/kdc/kdcClassifier';
+import { CommitteeBudgetPanel } from '../CommitteeBudgetPanel';
 
 interface SelectionReviewTabProps {
   books: BookInputRow[];
   reviews: Record<string, BookReviewResult>;
   decisions: Record<string, CommitteeDecision>;
+  budgetSettings: BudgetSettings;
+  onChangeBudgetSettings: (next: BudgetSettings) => void;
   onToggleSelect: (bookId: string) => void;
+  onChangeQuantity: (bookId: string, quantity: number) => void;
   onChangeMemo: (bookId: string, memo: string) => void;
   onSelectAllOk: () => void;
   onClearAllSelections: () => void;
   onGoToWorksheetTab: () => void;
+  onNotify: (msg: string, kind?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
 type ReviewFilter = 'ALL' | 'OK' | 'NEEDS_REVIEW' | 'NOT_FOUND' | 'DUPLICATES';
@@ -34,11 +42,15 @@ export function SelectionReviewTab({
   books,
   reviews,
   decisions,
+  budgetSettings,
+  onChangeBudgetSettings,
   onToggleSelect,
+  onChangeQuantity,
   onChangeMemo,
   onSelectAllOk,
   onClearAllSelections,
   onGoToWorksheetTab,
+  onNotify,
 }: SelectionReviewTabProps) {
   const [filter, setFilter] = useState<ReviewFilter>('ALL');
   const [query, setQuery] = useState('');
@@ -199,6 +211,16 @@ export function SelectionReviewTab({
 
   return (
     <div className="space-y-4">
+      {/* 예산 집계 · KDC 장서 균형 · 심의서 .hwpx 바 */}
+      <CommitteeBudgetPanel
+        books={books}
+        reviews={reviews}
+        decisions={decisions}
+        settings={budgetSettings}
+        onChangeSettings={onChangeBudgetSettings}
+        onNotify={onNotify}
+      />
+
       {/* 필터 & 일괄 선정 툴바 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -289,8 +311,8 @@ export function SelectionReviewTab({
           </caption>
           <thead>
             <tr>
-              <th scope="col" className="w-14 text-center">
-                선정
+              <th scope="col" className="w-24 text-center">
+                선정 · 부수
               </th>
               <th scope="col" className="min-w-[200px]">
                 도서 정보
@@ -322,7 +344,9 @@ export function SelectionReviewTab({
             ) : (
               filteredBooks.map((book) => {
                 const rev = reviews[book.id];
-                const dec = decisions[book.id] ?? { selected: false, memo: '' };
+                const dec = decisions[book.id] ?? { selected: false, memo: '', quantity: 1 };
+                const qty = clampCopyQuantity(dec.quantity);
+                const kdc = rev && rev.verificationStatus !== 'NOT_FOUND' ? resolveBookKdc(book, rev) : null;
                 const isDup = book.duplicateStatus !== 'UNIQUE';
 
                 return (
@@ -330,15 +354,33 @@ export function SelectionReviewTab({
                     key={book.id}
                     className={dec.selected && !isDup ? 'row-selected' : undefined}
                   >
-                    <td data-label="선정 여부" className="text-center">
-                      <input
-                        type="checkbox"
-                        checked={dec.selected}
-                        disabled={isDup}
-                        onChange={() => onToggleSelect(book.id)}
-                        aria-label={`${book.title} 도서 선정`}
-                        className="mt-0.5 h-4 w-4 rounded border-[var(--color-line-strong)] accent-[var(--color-emerald)] disabled:opacity-40"
-                      />
+                    <td data-label="선정 · 부수" className="text-center">
+                      <div className="flex flex-col items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={dec.selected}
+                          disabled={isDup}
+                          onChange={() => onToggleSelect(book.id)}
+                          aria-label={`${book.title} 도서 선정`}
+                          className="mt-0.5 h-4 w-4 rounded border-[var(--color-line-strong)] accent-[var(--color-emerald)] disabled:opacity-40"
+                        />
+                        {!isDup && dec.selected && (
+                          <div className="inline-flex items-center rounded-md border border-[var(--color-line-strong)] bg-white">
+                            <input
+                              type="number"
+                              min={1}
+                              max={200}
+                              value={qty}
+                              onChange={(e) =>
+                                onChangeQuantity(book.id, clampCopyQuantity(Number(e.target.value)))
+                              }
+                              aria-label={`${book.title} 구입 부수`}
+                              className="w-11 px-1 py-0.5 text-center font-mono text-[11px] font-semibold text-[var(--color-ink)] tabular-nums"
+                            />
+                            <span className="pr-1.5 text-[10px] text-[var(--color-ink-muted)]">권</span>
+                          </div>
+                        )}
+                      </div>
                     </td>
 
                     <th scope="row" className="sticky-book-col">
@@ -350,7 +392,15 @@ export function SelectionReviewTab({
                           {book.author || '저자 미상'}
                           {book.publisher ? ` · ${book.publisher}` : ''}
                         </p>
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-normal text-[#6C746E] tabular-nums">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] font-normal text-[#6C746E] tabular-nums">
+                          {kdc && (
+                            <span
+                              style={{ backgroundColor: kdc.bgTint, color: kdc.color }}
+                              className="rounded px-1.5 py-0.2 font-semibold"
+                            >
+                              {kdc.shortLabel}
+                            </span>
+                          )}
                           {book.isbn && <span>ISBN {book.isbn}</span>}
                           {book.price && <span>{book.price.toLocaleString()}원</span>}
                         </div>

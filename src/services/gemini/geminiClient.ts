@@ -2,8 +2,11 @@ import { GoogleGenAI } from '@google/genai';
 import {
   bookBatchReviewJsonSchema,
   bookBatchReviewZodSchema,
+  oneBookPackageJsonSchema,
+  oneBookPackageZodSchema,
   readingWorksheetJsonSchema,
   readingWorksheetZodSchema,
+  type Stage2BOneBookPayload,
   type Stage2WorksheetPayload,
 } from '../../schemas/bookSchemas';
 import type {
@@ -12,6 +15,7 @@ import type {
   ReviewConfig,
   UrlCitation,
 } from '../../types/bookBridge';
+import { getKdcMeta, resolveBookKdc } from '../kdc/kdcClassifier';
 
 export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
@@ -276,8 +280,9 @@ export function buildStage1BatchPrompt(batch: BookInputRow[], config: ReviewConf
 3. summary: 교사와 학부모가 한눈에 파악할 수 있는 2~3줄 핵심 소개를 한국어로 작성하세요.
 4. recommendedGrades: 권장 학년군 (예: "초등 1~2학년", "초등 5~6학년", "중등 1~3학년").
 5. curriculumLinks: 2022 개정 교육과정 연계 교과(국어/수학/사회/과학/도덕/실과/예체능/창체 등)와 단원 키워드를 최대 2개 제시하세요.
-6. reviewFlag: 대상 학교급(${config.schoolLevel})과 권장 학년군이 맞지 않으면 "CHECK_AGE_FIT", 폭력성·선정성·공포·사실오류·편향 등 사전 확인이 필요하면 "CHECK_SENSITIVE_CONTENT", 확인 불가면 "NOT_FOUND", 적합하면 "OK"를 지정하고 reviewReason에 구체적 사유를 적으세요.
-7. 입력된 모든 ${batch.length}권의 bookId를 빠짐없이 books 배열에 포함해 응답하세요.
+6. kdcCode: 한국십진분류법(KDC) 대분류 코드("000" 총류, "100" 철학, "200" 종교, "300" 사회과학, "400" 자연과학, "500" 기술과학, "600" 예술, "700" 언어, "800" 문학, "900" 역사 중 택 1)를 지정하세요.
+7. reviewFlag: 대상 학교급(${config.schoolLevel})과 권장 학년군이 맞지 않으면 "CHECK_AGE_FIT", 폭력성·선정성·공포·사실오류·편향 등 사전 확인이 필요하면 "CHECK_SENSITIVE_CONTENT", 확인 불가면 "NOT_FOUND", 적합하면 "OK"를 지정하고 reviewReason에 구체적 사유를 적으세요.
+8. 입력된 모든 ${batch.length}권의 bookId를 빠짐없이 books 배열에 포함해 응답하세요.
 
 [검토 도서 목록]
 ${bookLines}`;
@@ -340,6 +345,15 @@ export async function runStage1BatchReview(
       matched.verificationStatus,
     );
 
+    const kdcMeta = isNotFound
+      ? undefined
+      : matched.kdcCode
+        ? getKdcMeta(matched.kdcCode)
+        : resolveBookKdc(book, {
+            summary: matched.summary,
+            curriculumLinks: matched.curriculumLinks,
+          });
+
     return {
       bookId: book.id,
       verificationStatus: matched.verificationStatus,
@@ -351,6 +365,8 @@ export async function runStage1BatchReview(
       reviewFlag: isNotFound ? 'NOT_FOUND' : matched.reviewFlag,
       reviewReason: matched.reviewReason,
       sourceCitations: citations,
+      kdcCode: kdcMeta?.code,
+      kdcLabel: kdcMeta?.shortLabel,
       fromCache: false,
     };
   });
@@ -388,4 +404,32 @@ export async function runStage2WorksheetGeneration(
 
   const parsedJson = JSON.parse(stripJsonFences(rawText));
   return readingWorksheetZodSchema.parse(parsedJson);
+}
+
+export async function runStage2BOneBookGeneration(
+  apiKey: string,
+  prompt: string,
+): Promise<Stage2BOneBookPayload> {
+  const ai = new GoogleGenAI({ apiKey });
+
+  const interaction = (await ai.interactions.create({
+    model: GEMINI_MODEL,
+    input: prompt,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: oneBookPackageJsonSchema as unknown as Record<string, unknown>,
+    },
+    generation_config: {
+      thinking_level: 'medium',
+    },
+  })) as unknown as InteractionLike;
+
+  const rawText = extractInteractionText(interaction);
+  if (!rawText) {
+    throw new Error('온책읽기 수업 패키지 응답이 비어 있습니다.');
+  }
+
+  const parsedJson = JSON.parse(stripJsonFences(rawText));
+  return oneBookPackageZodSchema.parse(parsedJson);
 }
