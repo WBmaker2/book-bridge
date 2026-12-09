@@ -148,8 +148,11 @@ export default function App() {
             ownedBooks={state.ownedBooks}
             dedupStats={state.dedupStats}
             detectedEncoding={state.detectedEncoding}
+            excelSheets={state.excelSheets}
+            activeExcelSheet={state.activeExcelSheet}
             importWarnings={state.importWarnings}
             onImportBooksFile={state.importBooksFromFile}
+            onSelectExcelSheet={state.selectExcelSheet}
             onImportBooksText={state.importBooksFromText}
             onImportOwnedFile={state.importOwnedBooksFromFile}
             onClearOwnedBooks={state.clearOwnedBooks}
@@ -255,6 +258,8 @@ export default function App() {
                 books={state.books}
                 reviews={state.reviews}
                 decisions={state.decisions}
+                cardQuotes={state.cardQuotes}
+                onChangeCardQuote={state.setCardQuote}
                 onToggleSelect={state.toggleBookSelected}
                 onNotify={state.showToast}
               />

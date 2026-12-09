@@ -1,0 +1,455 @@
+import { useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Grid2x2,
+  LayoutGrid,
+  Palette,
+  Printer,
+  Rows2,
+  Scissors,
+  Sparkles,
+} from 'lucide-react';
+import type { BookInputRow, BookReviewResult } from '../../types/bookBridge';
+
+export type CardLayoutPreset = 'GRID_2X2' | 'GRID_1X2' | 'GRID_2X3';
+export type CardThemePreset = 'FOREST' | 'TERRACOTTA' | 'NAVY' | 'MONO';
+
+export interface CuratedCardEntry {
+  book: BookInputRow;
+  review: BookReviewResult;
+}
+
+interface LibraryCardPrintStudioProps {
+  entries: CuratedCardEntry[];
+  cardQuotes: Record<string, string>;
+  onChangeQuote: (bookId: string, quote: string) => void;
+  subjectLabel: string;
+}
+
+const LAYOUT_META: Record<
+  CardLayoutPreset,
+  { label: string; perPage: number; desc: string; gridClass: string }
+> = {
+  GRID_2X2: {
+    label: 'A4 4분할 POP (2×2)',
+    perPage: 4,
+    desc: '도서관 서가 앞 · 학급 게시판 표준',
+    gridClass: 'card-grid-2x2',
+  },
+  GRID_1X2: {
+    label: 'A4 2분할 포스터 (1×2)',
+    perPage: 2,
+    desc: '이달의 신간 코너 · 복도 대형 게시',
+    gridClass: 'card-grid-1x2',
+  },
+  GRID_2X3: {
+    label: 'A4 6분할 미니표 (2×3)',
+    perPage: 6,
+    desc: '책 표지 띠지 · 서가 꽂이 추천 태그',
+    gridClass: 'card-grid-2x3',
+  },
+};
+
+const THEME_STYLES: Record<
+  CardThemePreset,
+  {
+    label: string;
+    swatch: string;
+    cardBorder: string;
+    headerBg: string;
+    headerText: string;
+    accentText: string;
+    pillBg: string;
+    pillText: string;
+    quoteBg: string;
+    quoteBorder: string;
+  }
+> = {
+  FOREST: {
+    label: '도서관 포레스트',
+    swatch: '#1B5E4B',
+    cardBorder: 'border-[#1B5E4B]/35',
+    headerBg: 'bg-[#1B5E4B]',
+    headerText: 'text-white',
+    accentText: 'text-[#1B5E4B]',
+    pillBg: 'bg-[#E8F3EE]',
+    pillText: 'text-[#1B5E4B]',
+    quoteBg: 'bg-[#F5FAF7]',
+    quoteBorder: 'border-[#B8D8CA]',
+  },
+  TERRACOTTA: {
+    label: '따뜻한 서재',
+    swatch: '#9A3412',
+    cardBorder: 'border-[#B45309]/35',
+    headerBg: 'bg-[#9A3412]',
+    headerText: 'text-white',
+    accentText: 'text-[#9A3412]',
+    pillBg: 'bg-[#FEF3C7]',
+    pillText: 'text-[#92400E]',
+    quoteBg: 'bg-[#FFFBF2]',
+    quoteBorder: 'border-[#F3D5A5]',
+  },
+  NAVY: {
+    label: '맑은 탐구 블루',
+    swatch: '#1E40AF',
+    cardBorder: 'border-[#1E40AF]/35',
+    headerBg: 'bg-[#1E40AF]',
+    headerText: 'text-white',
+    accentText: 'text-[#1E40AF]',
+    pillBg: 'bg-[#EFF6FF]',
+    pillText: 'text-[#1E40AF]',
+    quoteBg: 'bg-[#F5F8FF]',
+    quoteBorder: 'border-[#BFDBFE]',
+  },
+  MONO: {
+    label: '잉크 절약 흑백',
+    swatch: '#1F2937',
+    cardBorder: 'border-[#1F2937]',
+    headerBg: 'bg-white border-b-2 border-[#1F2937]',
+    headerText: 'text-[#111827]',
+    accentText: 'text-[#111827]',
+    pillBg: 'bg-white border border-[#374151]',
+    pillText: 'text-[#111827]',
+    quoteBg: 'bg-white',
+    quoteBorder: 'border-[#4B5563]',
+  },
+};
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+export function LibraryCardPrintStudio({
+  entries,
+  cardQuotes,
+  onChangeQuote,
+  subjectLabel,
+}: LibraryCardPrintStudioProps) {
+  const [layout, setLayout] = useState<CardLayoutPreset>('GRID_2X2');
+  const [theme, setTheme] = useState<CardThemePreset>('FOREST');
+  const [bannerLabel, setBannerLabel] = useState<string>('우리 학교 도서관 · 신간 교과 연계 추천 도서');
+  const [showGradeBadge, setShowGradeBadge] = useState(true);
+  const [showCurriculum, setShowCurriculum] = useState(true);
+  const [showQuote, setShowQuote] = useState(true);
+  const [showCutLines, setShowCutLines] = useState(true);
+
+  const meta = LAYOUT_META[layout];
+  const palette = THEME_STYLES[theme];
+
+  const pages = useMemo(() => chunkArray(entries, meta.perPage), [entries, meta.perPage]);
+
+  const getDefaultQuote = (review: BookReviewResult): string => {
+    if (review.reviewReason && review.reviewReason.trim().length > 0) {
+      return review.reviewReason.trim();
+    }
+    if (review.curriculumLinks[0]?.connectionNote) {
+      return review.curriculumLinks[0].connectionNote;
+    }
+    return '새 학기 수업과 함께 읽으면 생각이 한 뼘 자라는 추천 신간입니다.';
+  };
+
+  if (entries.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-[var(--color-line-strong)] bg-[var(--color-ivory)] px-6 py-14 text-center">
+        <BookOpen className="mx-auto h-9 w-9 text-[var(--color-emerald)]/60" aria-hidden="true" />
+        <p className="mt-3 text-sm font-bold text-[var(--color-ink)]">
+          인쇄할 추천 도서가 없습니다
+        </p>
+        <p className="mt-1 text-xs text-[var(--color-ink-muted)]">
+          상단 교과·학년 필터를 조정하거나 [선정 체크된 도서만 보기]를 해제해 주세요.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* 카드 인쇄 설정 툴바 (인쇄 시 숨김) */}
+      <div className="no-print space-y-4 rounded-2xl border border-[var(--color-line)] bg-[var(--color-ivory)] p-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-3">
+            {/* 레이아웃 선택 */}
+            <div>
+              <span className="block text-[11px] font-semibold text-[var(--color-ink-muted)]">
+                A4 카드 분할 레이아웃
+              </span>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {(Object.keys(LAYOUT_META) as CardLayoutPreset[]).map((preset) => {
+                  const active = layout === preset;
+                  const Icon =
+                    preset === 'GRID_2X2' ? Grid2x2 : preset === 'GRID_1X2' ? Rows2 : LayoutGrid;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      title={LAYOUT_META[preset].desc}
+                      onClick={() => setLayout(preset)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'border-[var(--color-emerald)] bg-[var(--color-emerald)] text-white'
+                          : 'border-[var(--color-line-strong)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:border-[var(--color-emerald)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      {LAYOUT_META[preset].label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 색상 테마 선택 */}
+            <div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-ink-muted)]">
+                <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+                게시판 카드 컬러 테마
+              </span>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {(Object.keys(THEME_STYLES) as CardThemePreset[]).map((key) => {
+                  const active = theme === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setTheme(key)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        active
+                          ? 'border-[var(--color-emerald)] bg-[var(--color-emerald-soft)] text-[var(--color-emerald)]'
+                          : 'border-[var(--color-line-strong)] bg-[var(--color-paper)] text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'
+                      }`}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full border border-black/15"
+                        style={{ backgroundColor: THEME_STYLES[key].swatch }}
+                        aria-hidden="true"
+                      />
+                      {THEME_STYLES[key].label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 우측 인쇄 실행 영역 */}
+          <div className="flex flex-col items-end gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-emerald)] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[var(--color-emerald-dark)]"
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              도서 소개 카드 A4 인쇄 / PDF 저장
+            </button>
+            <p className="font-mono text-[11px] text-[var(--color-ink-muted)] tabular-nums">
+              {subjectLabel} · 총 {entries.length}권 (A4 {pages.length}쪽 출력)
+            </p>
+          </div>
+        </div>
+
+        {/* 상단 문구 & 표시 옵션 */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-line)] pt-3">
+          <div className="flex min-w-[260px] flex-1 items-center gap-2">
+            <label
+              htmlFor="card-banner-input"
+              className="shrink-0 text-xs font-semibold text-[var(--color-ink-muted)]"
+            >
+              카드 상단 문구:
+            </label>
+            <input
+              id="card-banner-input"
+              type="text"
+              value={bannerLabel}
+              onChange={(e) => setBannerLabel(e.target.value)}
+              className="w-full max-w-md rounded-lg border border-[var(--color-line-strong)] bg-[var(--color-paper)] px-2.5 py-1 text-xs text-[var(--color-ink)] focus:border-[var(--color-emerald)] focus:bg-white"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-ink-muted)]">
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={showGradeBadge}
+                onChange={(e) => setShowGradeBadge(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
+              />
+              권장 학년
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={showCurriculum}
+                onChange={(e) => setShowCurriculum(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
+              />
+              교과 단원
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={showQuote}
+                onChange={(e) => setShowQuote(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
+              />
+              사서 한 줄 추천사
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={showCutLines}
+                onChange={(e) => setShowCutLines(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
+              />
+              <Scissors className="h-3 w-3" aria-hidden="true" />
+              절취선
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* A4 도서 소개 카드 미리보기 & 인쇄 영역 */}
+      <div className="print-only-container space-y-6">
+        {pages.map((pageItems, pageIdx) => (
+          <div key={pageIdx} className="a4-card-page mx-auto">
+            <div className="no-print mb-2 flex items-center justify-between text-[11px] font-medium text-[var(--color-ink-muted)]">
+              <span>
+                A4 미리보기 — {pageIdx + 1} / {pages.length}쪽 ({meta.label})
+              </span>
+              <span>카드 안의 한 줄 추천사를 클릭해 바로 수정할 수 있습니다.</span>
+            </div>
+
+            <div className={`a4-card-sheet ${meta.gridClass} ${showCutLines ? 'with-cut-lines' : ''}`}>
+              {pageItems.map(({ book, review }) => {
+                const quoteValue =
+                  cardQuotes[book.id] !== undefined
+                    ? cardQuotes[book.id]
+                    : getDefaultQuote(review);
+                const isCompact = layout === 'GRID_2X3';
+                const isPoster = layout === 'GRID_1X2';
+
+                return (
+                  <article
+                    key={book.id}
+                    className={`library-showcase-card flex flex-col justify-between overflow-hidden rounded-xl border-2 bg-white ${palette.cardBorder}`}
+                  >
+                    {/* 상단 리본 헤더 */}
+                    <div>
+                      <div
+                        className={`flex items-center justify-between gap-2 px-3.5 py-2 ${palette.headerBg} ${palette.headerText}`}
+                      >
+                        <span className="truncate text-[11px] font-bold tracking-tight">
+                          {bannerLabel || '추천 신간 도서'}
+                        </span>
+                        {showGradeBadge && (
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              theme === 'MONO'
+                                ? 'border border-[#1F2937] bg-white text-[#111827]'
+                                : 'bg-white/20 text-white'
+                            }`}
+                          >
+                            {review.recommendedGrades}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* 도서명 & 서지 정보 */}
+                      <div className={isCompact ? 'space-y-2 p-3' : isPoster ? 'space-y-3 p-5' : 'space-y-2.5 p-4'}>
+                        <div>
+                          <h3
+                            className={`font-serif font-bold leading-snug text-[#1F2421] ${
+                              isPoster ? 'text-xl' : isCompact ? 'text-sm' : 'text-base'
+                            }`}
+                          >
+                            『{book.title}』
+                          </h3>
+                          <p
+                            className={`mt-0.5 text-[#545B56] ${
+                              isPoster ? 'text-xs' : 'text-[11px]'
+                            }`}
+                          >
+                            {book.author || '저자 미상'} 지음
+                            {book.publisher ? ` · ${book.publisher}` : ''}
+                            {book.isbn && !isCompact ? ` · ISBN ${book.isbn}` : ''}
+                          </p>
+                        </div>
+
+                        {/* 핵심 줄거리 */}
+                        <p
+                          className={`leading-relaxed text-[#2A302C] ${
+                            isPoster
+                              ? 'text-sm'
+                              : isCompact
+                                ? 'line-clamp-3 text-[11px]'
+                                : 'line-clamp-4 text-xs'
+                          }`}
+                        >
+                          {review.summary}
+                        </p>
+
+                        {/* 2022 개정 교육과정 교과 단원 태그 */}
+                        {showCurriculum && review.curriculumLinks.length > 0 && (
+                          <div className="space-y-1">
+                            {review.curriculumLinks
+                              .slice(0, isCompact ? 1 : 2)
+                              .map((link, idx) => (
+                                <div
+                                  key={idx}
+                                  className={`rounded-lg px-2.5 py-1.5 ${palette.pillBg}`}
+                                >
+                                  <span
+                                    className={`text-[11px] font-bold ${palette.pillText}`}
+                                  >
+                                    [{link.subject}]
+                                  </span>{' '}
+                                  <span className="text-[11px] font-semibold text-[#1F2421]">
+                                    {link.gradeUnit}
+                                  </span>
+                                  {isPoster && link.connectionNote && (
+                                    <p className="mt-0.5 text-[11px] text-[#545B56]">
+                                      {link.connectionNote}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 하단 사서·담임 한 줄 추천사 */}
+                    {showQuote && (
+                      <div
+                        className={`mx-3 mb-3 rounded-lg border px-3 py-2 ${palette.quoteBg} ${palette.quoteBorder} ${
+                          isPoster ? 'mx-5 mb-4 px-4 py-2.5' : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide">
+                          <Sparkles className={`h-3 w-3 ${palette.accentText}`} aria-hidden="true" />
+                          <span className={palette.accentText}>사서·담임 추천 포인트</span>
+                        </div>
+                        <textarea
+                          rows={isCompact ? 2 : isPoster ? 2 : 2}
+                          value={quoteValue}
+                          onChange={(e) => onChangeQuote(book.id, e.target.value)}
+                          aria-label={`${book.title} 추천사`}
+                          className={`mt-1 w-full resize-none bg-transparent leading-snug text-[#1F2421] focus:bg-white focus:outline-none ${
+                            isPoster ? 'text-xs' : 'text-[11px]'
+                          }`}
+                        />
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -130,5 +130,6 @@ export interface WorkspaceSessionSnapshot {
   reviews: Record<string, BookReviewResult>;
   decisions: Record<string, CommitteeDecision>;
   worksheets: Record<string, ReadingWorksheet>;
+  cardQuotes?: Record<string, string>;
   sessionSearchCalls: number;
 }

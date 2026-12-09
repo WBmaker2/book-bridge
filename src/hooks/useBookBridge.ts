@@ -6,11 +6,14 @@ import {
 } from '../data/sampleBooks';
 import {
   parseBookCsvFile,
+  parseBookMatrix,
   parseBookTableText,
   parseOwnedBooksFile,
   parseOwnedBooksText,
   type ParsedBookCandidate,
+  type SourceFileFormat,
 } from '../services/csv/bookCsvParser';
+import type { ExcelSheetData } from '../services/csv/bookExcelParser';
 import {
   deduplicateBooks,
   type DeduplicationStats,
@@ -85,11 +88,14 @@ export function useBookBridge() {
     ownedDuplicates: 0,
   });
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
-  const [detectedEncoding, setDetectedEncoding] = useState<'UTF-8' | 'EUC-KR' | null>(null);
+  const [detectedEncoding, setDetectedEncoding] = useState<SourceFileFormat | null>(null);
+  const [excelSheets, setExcelSheets] = useState<ExcelSheetData[]>([]);
+  const [activeExcelSheet, setActiveExcelSheet] = useState<string | null>(null);
 
   const [reviews, setReviews] = useState<Record<string, BookReviewResult>>({});
   const [decisions, setDecisions] = useState<Record<string, CommitteeDecision>>({});
   const [worksheets, setWorksheets] = useState<Record<string, ReadingWorksheet>>({});
+  const [cardQuotes, setCardQuotes] = useState<Record<string, string>>({});
   const [batchProgress, setBatchProgress] = useState<BatchProgressState>(INITIAL_PROGRESS);
   const [sessionSearchCalls, setSessionSearchCalls] = useState<number>(0);
   const [cacheCount, setCacheCount] = useState<number>(0);
@@ -156,6 +162,7 @@ export function useBookBridge() {
           setReviews(session.reviews ?? {});
           setDecisions(session.decisions ?? {});
           setWorksheets(session.worksheets ?? {});
+          setCardQuotes(session.cardQuotes ?? {});
           setSessionSearchCalls(session.sessionSearchCalls ?? 0);
         }
       } finally {
@@ -179,11 +186,22 @@ export function useBookBridge() {
         reviews,
         decisions,
         worksheets,
+        cardQuotes,
         sessionSearchCalls,
       });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [hydrated, config, books, ownedBooks, reviews, decisions, worksheets, sessionSearchCalls]);
+  }, [
+    hydrated,
+    config,
+    books,
+    ownedBooks,
+    reviews,
+    decisions,
+    worksheets,
+    cardQuotes,
+    sessionSearchCalls,
+  ]);
 
   const setApiKey = useCallback(
     (nextKey: string) => {
@@ -222,21 +240,50 @@ export function useBookBridge() {
         const parsed = await parseBookCsvFile(file);
         setDetectedEncoding(parsed.detectedEncoding);
         setImportWarnings(parsed.warnings);
+        setExcelSheets(parsed.excelSheets ?? []);
+        setActiveExcelSheet(parsed.activeSheetName ?? null);
         setRawCandidates(parsed.rows);
         const result = applyDeduplication(parsed.rows, ownedBooks);
         setReviews({});
         setDecisions({});
         setWorksheets({});
+        setCardQuotes({});
         setBatchProgress(INITIAL_PROGRESS);
+        const sheetNote =
+          parsed.excelSheets && parsed.excelSheets.length > 1
+            ? ` · 시트 '${parsed.activeSheetName}' (${parsed.excelSheets.length}개 중 1번째)`
+            : '';
         showToast(
-          `${file.name} (${parsed.detectedEncoding})에서 ${result.stats.total}권을 불러왔습니다. (신규 검토 ${result.stats.unique}권)`,
+          `${file.name} (${parsed.detectedEncoding}${sheetNote})에서 ${result.stats.total}권을 불러왔습니다. (신규 검토 ${result.stats.unique}권)`,
           'success',
         );
       } catch (err) {
-        showToast(`CSV 파일 읽기 실패: ${err instanceof Error ? err.message : String(err)}`, 'error');
+        showToast(`파일 읽기 실패: ${err instanceof Error ? err.message : String(err)}`, 'error');
       }
     },
     [applyDeduplication, ownedBooks, showToast],
+  );
+
+  const selectExcelSheet = useCallback(
+    (sheetName: string) => {
+      const target = excelSheets.find((s) => s.name === sheetName);
+      if (!target) return;
+      const parsed = parseBookMatrix(target.matrix);
+      setActiveExcelSheet(sheetName);
+      setImportWarnings(parsed.warnings);
+      setRawCandidates(parsed.rows);
+      const result = applyDeduplication(parsed.rows, ownedBooks);
+      setReviews({});
+      setDecisions({});
+      setWorksheets({});
+      setCardQuotes({});
+      setBatchProgress(INITIAL_PROGRESS);
+      showToast(
+        `시트 '${sheetName}'에서 ${result.stats.total}권을 불러왔습니다. (신규 검토 ${result.stats.unique}권)`,
+        'success',
+      );
+    },
+    [applyDeduplication, excelSheets, ownedBooks, showToast],
   );
 
   const importBooksFromText = useCallback(
@@ -244,11 +291,14 @@ export function useBookBridge() {
       const parsed = parseBookTableText(rawText);
       setDetectedEncoding('UTF-8');
       setImportWarnings(parsed.warnings);
+      setExcelSheets([]);
+      setActiveExcelSheet(null);
       setRawCandidates(parsed.rows);
       const result = applyDeduplication(parsed.rows, ownedBooks);
       setReviews({});
       setDecisions({});
       setWorksheets({});
+      setCardQuotes({});
       setBatchProgress(INITIAL_PROGRESS);
       if (result.stats.total > 0) {
         showToast(
@@ -602,6 +652,13 @@ export function useBookBridge() {
     showToast('IndexedDB 도서 검증 캐시를 비웠습니다.', 'info');
   }, [refreshCacheCount, showToast]);
 
+  const setCardQuote = useCallback((bookId: string, quote: string) => {
+    setCardQuotes((prev) => ({
+      ...prev,
+      [bookId]: quote,
+    }));
+  }, []);
+
   const resetWorkspace = useCallback(async () => {
     abortControllerRef.current?.abort();
     await bookCacheDb.clearSession();
@@ -612,6 +669,9 @@ export function useBookBridge() {
     setReviews({});
     setDecisions({});
     setWorksheets({});
+    setCardQuotes({});
+    setExcelSheets([]);
+    setActiveExcelSheet(null);
     setBatchProgress(INITIAL_PROGRESS);
     setImportWarnings([]);
     setDetectedEncoding(null);
@@ -640,9 +700,12 @@ export function useBookBridge() {
     dedupStats,
     importWarnings,
     detectedEncoding,
+    excelSheets,
+    activeExcelSheet,
     reviews,
     decisions,
     worksheets,
+    cardQuotes,
     batchProgress,
     sessionSearchCalls,
     cacheCount,
@@ -653,6 +716,7 @@ export function useBookBridge() {
     reviewedCount,
     worksheetCount,
     importBooksFromFile,
+    selectExcelSheet,
     importBooksFromText,
     importOwnedBooksFromFile,
     importOwnedBooksFromText,
@@ -667,6 +731,7 @@ export function useBookBridge() {
     generateWorksheetForBook,
     generateWorksheetsForSelected,
     updateWorksheet,
+    setCardQuote,
     exportCommitteeCsv,
     exportBatchZip,
     clearReviewCache,

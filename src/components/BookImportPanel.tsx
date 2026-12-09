@@ -6,12 +6,18 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
+  Download,
   FileSpreadsheet,
   Library,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
+import type { SourceFileFormat } from '../services/csv/bookCsvParser';
+import {
+  downloadSampleExcelTemplate,
+  type ExcelSheetData,
+} from '../services/csv/bookExcelParser';
 import type { DeduplicationStats } from '../services/csv/bookDeduplicator';
 import type {
   BookInputRow,
@@ -27,9 +33,12 @@ interface BookImportPanelProps {
   books: BookInputRow[];
   ownedBooks: OwnedBookRow[];
   dedupStats: DeduplicationStats;
-  detectedEncoding: 'UTF-8' | 'EUC-KR' | null;
+  detectedEncoding: SourceFileFormat | null;
+  excelSheets: ExcelSheetData[];
+  activeExcelSheet: string | null;
   importWarnings: string[];
   onImportBooksFile: (file: File) => Promise<void>;
+  onSelectExcelSheet: (sheetName: string) => void;
   onImportBooksText: (text: string) => void;
   onImportOwnedFile: (file: File) => Promise<void>;
   onClearOwnedBooks: () => void;
@@ -52,8 +61,11 @@ export function BookImportPanel({
   ownedBooks,
   dedupStats,
   detectedEncoding,
+  excelSheets,
+  activeExcelSheet,
   importWarnings,
   onImportBooksFile,
+  onSelectExcelSheet,
   onImportBooksText,
   onImportOwnedFile,
   onClearOwnedBooks,
@@ -161,7 +173,7 @@ export function BookImportPanel({
                 }`}
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                CSV / TSV 파일 업로드
+                엑셀(.xlsx) · CSV 업로드
               </button>
               <button
                 type="button"
@@ -197,15 +209,15 @@ export function BookImportPanel({
             >
               <Upload className="h-7 w-7 text-[var(--color-emerald)]" aria-hidden="true" />
               <p className="mt-2.5 text-sm font-semibold text-[var(--color-ink)]">
-                신간 구입 신청 CSV/TSV 파일을 끌어다 놓거나 선택하세요
+                신간 구입 신청 엑셀(.xlsx/.xls) 또는 CSV 파일을 끌어다 놓거나 선택하세요
               </p>
               <p className="mt-1 text-xs text-[var(--color-ink-muted)]">
-                한글 인코딩(UTF-8 · EUC-KR/엑셀 CSV) 자동 감지 · 50~200권 대량 목록 지원
+                엑셀 다중 시트 · 독서로(DLS) 엑셀 · UTF-8/EUC-KR CSV 자동 인식 · 50~200권 지원
               </p>
               <input
                 ref={wishlistInputRef}
                 type="file"
-                accept=".csv,.tsv,.txt"
+                accept=".xlsx,.xls,.csv,.tsv,.txt"
                 className="sr-only"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -213,13 +225,23 @@ export function BookImportPanel({
                   e.target.value = '';
                 }}
               />
-              <button
-                type="button"
-                onClick={() => wishlistInputRef.current?.click()}
-                className="mt-4 rounded-xl bg-[var(--color-emerald)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--color-emerald-dark)]"
-              >
-                도서 목록 파일 선택
-              </button>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => wishlistInputRef.current?.click()}
+                  className="rounded-xl bg-[var(--color-emerald)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--color-emerald-dark)]"
+                >
+                  엑셀 · CSV 파일 선택
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void downloadSampleExcelTemplate()}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  엑셀 양식(.xlsx)
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -240,6 +262,29 @@ export function BookImportPanel({
                   붙여넣기 목록 분석 & 중복 검사
                 </button>
               </div>
+            </div>
+          )}
+
+          {excelSheets.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-line)] bg-[var(--color-paper)] px-3.5 py-2 text-xs">
+              <span className="font-semibold text-[var(--color-ink-muted)]">엑셀 시트 선택:</span>
+              {excelSheets.map((sheet) => {
+                const active = sheet.name === activeExcelSheet;
+                return (
+                  <button
+                    key={sheet.name}
+                    type="button"
+                    onClick={() => onSelectExcelSheet(sheet.name)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                      active
+                        ? 'border-[var(--color-emerald)] bg-[var(--color-emerald)] text-white'
+                        : 'border-[var(--color-line-strong)] bg-[var(--color-ivory)] text-[var(--color-ink)] hover:border-[var(--color-emerald)]'
+                    }`}
+                  >
+                    {sheet.name}
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -345,12 +390,12 @@ export function BookImportPanel({
               )}
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-[var(--color-ink-muted)]">
-              독서로(DLS) 소장 목록 CSV를 올리면 이미 보유한 책을 API 호출 전에 무료로 자동 제외합니다.
+              독서로(DLS) 소장 목록 엑셀(.xlsx/.xls)이나 CSV를 올리면 이미 보유한 책을 API 호출 전에 무료로 자동 제외합니다.
             </p>
             <input
               ref={ownedInputRef}
               type="file"
-              accept=".csv,.tsv,.txt"
+              accept=".xlsx,.xls,.csv,.tsv,.txt"
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -365,7 +410,7 @@ export function BookImportPanel({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-line-strong)] bg-[var(--color-ivory)] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
               >
                 <Library className="h-3.5 w-3.5" aria-hidden="true" />
-                소장 도서 CSV 대조
+                소장 도서 엑셀 · CSV 대조
               </button>
               <span className="font-mono text-xs text-[var(--color-ink-muted)] tabular-nums">
                 {ownedBooks.length > 0 ? `소장 ${ownedBooks.length}권 대조 중` : '미등록'}

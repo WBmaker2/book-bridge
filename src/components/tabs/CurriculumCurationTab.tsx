@@ -6,17 +6,22 @@ import {
   ExternalLink,
   GraduationCap,
   Layers,
+  LayoutGrid,
+  Printer,
 } from 'lucide-react';
 import type {
   BookInputRow,
   BookReviewResult,
   CommitteeDecision,
 } from '../../types/bookBridge';
+import { LibraryCardPrintStudio } from './LibraryCardPrintStudio';
 
 interface CurriculumCurationTabProps {
   books: BookInputRow[];
   reviews: Record<string, BookReviewResult>;
   decisions: Record<string, CommitteeDecision>;
+  cardQuotes: Record<string, string>;
+  onChangeCardQuote: (bookId: string, quote: string) => void;
   onToggleSelect: (bookId: string) => void;
   onNotify: (msg: string, kind?: 'success' | 'info' | 'warning') => void;
 }
@@ -27,12 +32,15 @@ export function CurriculumCurationTab({
   books,
   reviews,
   decisions,
+  cardQuotes,
+  onChangeCardQuote,
   onToggleSelect,
   onNotify,
 }: CurriculumCurationTabProps) {
   const [selectedSubject, setSelectedSubject] = useState<string>('전체');
   const [selectedGradeFilter, setSelectedGradeFilter] = useState<string>('전체');
   const [onlySelectedBooks, setOnlySelectedBooks] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<'LIST' | 'PRINT_CARDS'>('LIST');
   const [copiedNotice, setCopiedNotice] = useState(false);
 
   const curatedEntries = useMemo(() => {
@@ -151,8 +159,8 @@ export function CurriculumCurationTab({
 
   return (
     <div className="space-y-5">
-      {/* 교과 탭 & 학년 필터 + 안내문 복사 */}
-      <div className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-ivory)] p-4">
+      {/* 교과 탭 & 학년 필터 + 보기 모드 전환 + 안내문 복사 */}
+      <div className="no-print rounded-2xl border border-[var(--color-line)] bg-[var(--color-ivory)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {CORE_SUBJECTS.map((subj) => {
@@ -182,23 +190,52 @@ export function CurriculumCurationTab({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleCopyNotice()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-emerald)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--color-emerald-dark)]"
-          >
-            {copiedNotice ? (
-              <>
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                게시판 안내문 복사 완료
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                학교 홈페이지 · 게시판 추천 안내문 복사
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-paper)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('LIST')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  viewMode === 'LIST'
+                    ? 'bg-[var(--color-ivory)] text-[var(--color-emerald)] shadow-xs'
+                    : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                큐레이션 목록
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('PRINT_CARDS')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  viewMode === 'PRINT_CARDS'
+                    ? 'bg-[var(--color-emerald)] text-white shadow-xs'
+                    : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'
+                }`}
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                게시판 카드 인쇄
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyNotice()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] px-3.5 py-2 text-xs font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+            >
+              {copiedNotice ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[var(--color-emerald)]" aria-hidden="true" />
+                  안내문 복사 완료
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  홈페이지 안내문 복사
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-line)] pt-3">
@@ -233,8 +270,17 @@ export function CurriculumCurationTab({
         </div>
       </div>
 
-      {/* 큐레이션 도서 목록 */}
-      {visibleEntries.length === 0 ? (
+      {/* 큐레이션 도서 목록 또는 도서관 게시판용 소개 카드 인쇄 스튜디오 */}
+      {viewMode === 'PRINT_CARDS' ? (
+        <LibraryCardPrintStudio
+          entries={visibleEntries.map(({ book, review }) => ({ book, review }))}
+          cardQuotes={cardQuotes}
+          onChangeQuote={onChangeCardQuote}
+          subjectLabel={
+            selectedSubject === '전체' ? '전 교과 추천' : `${selectedSubject} 교과 연계`
+          }
+        />
+      ) : visibleEntries.length === 0 ? (
         <div className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-ivory)] px-6 py-12 text-center text-sm text-[var(--color-ink-muted)]">
           선택한 교과·학년 조건에 맞는 추천 도서가 없습니다. 필터를 [전체]로 변경해 보세요.
         </div>
