@@ -15,16 +15,20 @@ import {
 } from '../services/csv/bookCsvParser';
 import type { ExcelSheetData } from '../services/csv/bookExcelParser';
 import {
+  DEFAULT_BUDGET_SETTINGS,
+  calculateCommitteeBudget,
+  clampCopyQuantity,
+} from '../services/committee/budgetCalculator';
+import {
+  buildBookCacheKey,
   deduplicateBooks,
+  normalizeIsbn,
   type DeduplicationStats,
 } from '../services/csv/bookDeduplicator';
 import { downloadReviewCommitteeCsv } from '../services/csv/reviewCsvExporter';
+import { enrichBatchWithPublicCatalog } from '../services/catalog/publicCatalogClient';
 import { runBookReviewBatchQueue } from '../services/gemini/bookBatchQueue';
-import { formatGeminiError } from '../services/gemini/geminiClient';
-import {
-  DEFAULT_BUDGET_SETTINGS,
-  clampCopyQuantity,
-} from '../services/committee/budgetCalculator';
+import { formatGeminiError, runStage1BatchReview } from '../services/gemini/geminiClient';
 import {
   buildOfflineFallbackOneBookPackage,
   generateOneBookPackage,
@@ -37,9 +41,15 @@ import {
   buildBatchWorksheetsZip,
   triggerBinaryDownload,
 } from '../services/hwpx/readingWorksheetHwpxBuilder';
+import { getKdcMeta } from '../services/kdc/kdcClassifier';
 import { bookCacheDb } from '../services/storage/bookCacheDb';
+import {
+  downloadSessionBundleJson,
+  parseSessionBundle,
+} from '../services/storage/sessionJsonCodec';
 import type {
   BatchProgressState,
+  BilingualLanguage,
   BookInputRow,
   BookReviewResult,
   BudgetSettings,
@@ -48,11 +58,13 @@ import type {
   OwnedBookRow,
   ReadingWorksheet,
   ReviewConfig,
+  SemesterArchiveRecord,
   TargetGradeGroup,
   WorksheetStyle,
 } from '../types/bookBridge';
 
 const API_KEY_STORAGE = 'book_bridge_gemini_api_key';
+const D4L_KEY_STORAGE = 'book_bridge_d4l_auth_key';
 
 const DEFAULT_CONFIG: ReviewConfig = {
   schoolLevel: '초등',
@@ -86,6 +98,13 @@ export function useBookBridge() {
       return '';
     }
   });
+  const [data4LibraryKey, setData4LibraryKeyState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(D4L_KEY_STORAGE) ?? '';
+    } catch {
+      return '';
+    }
+  });
 
   const [config, setConfig] = useState<ReviewConfig>(DEFAULT_CONFIG);
   const [rawCandidates, setRawCandidates] = useState<ParsedBookCandidate[]>([]);
@@ -107,12 +126,15 @@ export function useBookBridge() {
   const [worksheets, setWorksheets] = useState<Record<string, ReadingWorksheet>>({});
   const [oneBookPackages, setOneBookPackages] = useState<Record<string, OneBookPackage>>({});
   const [cardQuotes, setCardQuotes] = useState<Record<string, string>>({});
+  const [cardCovers, setCardCovers] = useState<Record<string, string>>({});
   const [budgetSettings, setBudgetSettings] = useState<BudgetSettings>(DEFAULT_BUDGET_SETTINGS);
+  const [semesterArchives, setSemesterArchives] = useState<SemesterArchiveRecord[]>([]);
   const [batchProgress, setBatchProgress] = useState<BatchProgressState>(INITIAL_PROGRESS);
   const [sessionSearchCalls, setSessionSearchCalls] = useState<number>(0);
   const [cacheCount, setCacheCount] = useState<number>(0);
   const [generatingWorksheetIds, setGeneratingWorksheetIds] = useState<string[]>([]);
   const [generatingOneBookIds, setGeneratingOneBookIds] = useState<string[]>([]);
+  const [reverifyingBookIds, setReverifyingBookIds] = useState<string[]>([]);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -139,12 +161,14 @@ export function useBookBridge() {
     let cancelled = false;
     (async () => {
       try {
-        const [session, count] = await Promise.all([
+        const [session, count, archives] = await Promise.all([
           bookCacheDb.loadSession(),
           bookCacheDb.getCacheCount(),
+          bookCacheDb.listSemesterArchives ? bookCacheDb.listSemesterArchives() : Promise.resolve([]),
         ]);
         if (cancelled) return;
         setCacheCount(count);
+        setSemesterArchives(archives);
         if (session && session.books.length > 0) {
           setConfig(session.config);
           setOwnedBooks(session.ownedBooks);
@@ -177,6 +201,7 @@ export function useBookBridge() {
           setWorksheets(session.worksheets ?? {});
           setOneBookPackages(session.oneBookPackages ?? {});
           setCardQuotes(session.cardQuotes ?? {});
+          setCardCovers(session.cardCovers ?? {});
           if (session.budgetSettings) {
             setBudgetSettings({ ...DEFAULT_BUDGET_SETTINGS, ...session.budgetSettings });
           }
@@ -205,6 +230,7 @@ export function useBookBridge() {
         worksheets,
         oneBookPackages,
         cardQuotes,
+        cardCovers,
         budgetSettings,
         sessionSearchCalls,
       });
@@ -220,9 +246,33 @@ export function useBookBridge() {
     worksheets,
     oneBookPackages,
     cardQuotes,
+    cardCovers,
     budgetSettings,
     sessionSearchCalls,
   ]);
+
+  const setData4LibraryKey = useCallback(
+    (nextKey: string) => {
+      const cleaned = nextKey.trim();
+      setData4LibraryKeyState(cleaned);
+      try {
+        if (cleaned) {
+          localStorage.setItem(D4L_KEY_STORAGE, cleaned);
+        } else {
+          localStorage.removeItem(D4L_KEY_STORAGE);
+        }
+      } catch {
+        // ignore
+      }
+      showToast(
+        cleaned
+          ? '도서관 정보나루 API 인증키가 저장되었습니다 (ISBN 실제 KDC·표지 자동 연동).'
+          : '도서관 정보나루 인증키를 해제했습니다.',
+        'info',
+      );
+    },
+    [showToast],
+  );
 
   const setApiKey = useCallback(
     (nextKey: string) => {
@@ -457,6 +507,7 @@ export function useBookBridge() {
         books: targetList,
         config,
         apiKey,
+        data4LibraryKey,
         signal: controller.signal,
         onProgress: (prog) => setBatchProgress(prog),
         onBookReviewsReady: (batchReviews, searchInc) => {
@@ -495,7 +546,7 @@ export function useBookBridge() {
     } finally {
       abortControllerRef.current = null;
     }
-  }, [apiKey, books, config, refreshCacheCount, reviews, showToast]);
+  }, [apiKey, books, config, data4LibraryKey, refreshCacheCount, reviews, showToast]);
 
   const pauseBatchVerification = useCallback(() => {
     abortControllerRef.current?.abort();
@@ -533,6 +584,98 @@ export function useBookBridge() {
     });
   }, []);
 
+  /**
+   * 개별 도서 서지 정보 및 AI 검토 결과 인라인 수정
+   */
+  const updateBookAndReview = useCallback(
+    (
+      bookId: string,
+      bookPatch: Partial<Pick<BookInputRow, 'title' | 'author' | 'publisher' | 'isbn' | 'price'>>,
+      reviewPatch?: Partial<
+        Pick<
+          BookReviewResult,
+          'summary' | 'recommendedGrades' | 'kdcCode' | 'reviewFlag' | 'reviewReason'
+        >
+      >,
+    ) => {
+      setBooks((prev) =>
+        prev.map((b) => {
+          if (b.id !== bookId) return b;
+          const nextIsbn = bookPatch.isbn !== undefined ? bookPatch.isbn : b.isbn;
+          return {
+            ...b,
+            ...bookPatch,
+            isbn: nextIsbn,
+            normalizedIsbn: normalizeIsbn(nextIsbn),
+          };
+        }),
+      );
+
+      if (reviewPatch) {
+        setReviews((prev) => {
+          const existing = prev[bookId];
+          const nextKdcMeta = reviewPatch.kdcCode ? getKdcMeta(reviewPatch.kdcCode) : undefined;
+          const base: BookReviewResult = existing ?? {
+            bookId,
+            verificationStatus: 'VERIFIED',
+            summary: '',
+            recommendedGrades: '초등 4~6학년',
+            curriculumLinks: [],
+            reviewFlag: 'OK',
+            reviewReason: '',
+            sourceCitations: [],
+          };
+          const updated: BookReviewResult = {
+            ...base,
+            ...reviewPatch,
+            ...(nextKdcMeta ? { kdcCode: nextKdcMeta.code, kdcLabel: nextKdcMeta.shortLabel } : {}),
+          };
+          return { ...prev, [bookId]: updated };
+        });
+      }
+      showToast('도서 및 검토 정보를 수정했습니다.', 'success');
+    },
+    [showToast],
+  );
+
+  /**
+   * 개별 도서 1건만 캐시를 우회해 공공 서지 + Gemini Google Search로 단건 재검증
+   */
+  const reverifySingleBook = useCallback(
+    async (bookId: string) => {
+      const target = books.find((b) => b.id === bookId);
+      if (!target) return;
+
+      if (!apiKey.trim()) {
+        showToast('단건 재검증을 위해 상단에서 Google AI Studio API 키를 연결해 주세요.', 'warning');
+        return;
+      }
+
+      setReverifyingBookIds((prev) => (prev.includes(bookId) ? prev : [...prev, bookId]));
+      try {
+        const cacheKey = buildBookCacheKey(target);
+        await bookCacheDb.deleteCachedReview?.(cacheKey);
+        const catalogMap = await enrichBatchWithPublicCatalog([target], { data4LibraryKey });
+        const result = await runStage1BatchReview(apiKey.trim(), [target], config, catalogMap);
+        const fresh = result.reviews[0];
+        if (fresh) {
+          setReviews((prev) => ({ ...prev, [bookId]: fresh }));
+          if (fresh.verificationStatus !== 'NOT_FOUND') {
+            await bookCacheDb.setCachedReview(cacheKey, fresh);
+          }
+          setSessionSearchCalls((prev) => prev + result.searchQueryCount);
+          await refreshCacheCount();
+          showToast(`『${target.title}』 단건 재검증을 완료했습니다.`, 'success');
+        }
+      } catch (err) {
+        showToast(formatGeminiError(err), 'error');
+      } finally {
+        setReverifyingBookIds((prev) => prev.filter((id) => id !== bookId));
+      }
+    },
+    [apiKey, books, config, data4LibraryKey, refreshCacheCount, showToast],
+  );
+
   const selectAllOkBooks = useCallback(() => {
     setDecisions((prev) => {
       const next = { ...prev };
@@ -563,6 +706,7 @@ export function useBookBridge() {
       targetGrade: TargetGradeGroup,
       activityStyle: WorksheetStyle,
       forceOfflineTemplate = false,
+      bilingualLanguage: BilingualLanguage = 'NONE',
     ): Promise<ReadingWorksheet | null> => {
       const book = books.find((b) => b.id === bookId);
       if (!book) return null;
@@ -573,7 +717,13 @@ export function useBookBridge() {
         let created: ReadingWorksheet;
 
         if (!apiKey.trim() || forceOfflineTemplate) {
-          created = buildOfflineFallbackWorksheet(book, review, targetGrade, activityStyle);
+          created = buildOfflineFallbackWorksheet(
+            book,
+            review,
+            targetGrade,
+            activityStyle,
+            bilingualLanguage,
+          );
           showToast(
             apiKey.trim()
               ? `『${book.title}』 기본 템플릿 활동지를 생성했습니다.`
@@ -581,7 +731,14 @@ export function useBookBridge() {
             'info',
           );
         } else {
-          created = await generateReadingWorksheet(apiKey, book, review, targetGrade, activityStyle);
+          created = await generateReadingWorksheet(
+            apiKey,
+            book,
+            review,
+            targetGrade,
+            activityStyle,
+            bilingualLanguage,
+          );
           showToast(`『${book.title}』 Gemini 맞춤 독후활동지가 생성되었습니다.`, 'success');
         }
 
@@ -598,7 +755,11 @@ export function useBookBridge() {
   );
 
   const generateWorksheetsForSelected = useCallback(
-    async (targetGrade: TargetGradeGroup, activityStyle: WorksheetStyle) => {
+    async (
+      targetGrade: TargetGradeGroup,
+      activityStyle: WorksheetStyle,
+      bilingualLanguage: BilingualLanguage = 'NONE',
+    ) => {
       const selectedIds = books
         .filter((b) => decisions[b.id]?.selected && b.duplicateStatus === 'UNIQUE')
         .map((b) => b.id)
@@ -611,7 +772,13 @@ export function useBookBridge() {
 
       let createdCount = 0;
       for (const id of selectedIds) {
-        const ws = await generateWorksheetForBook(id, targetGrade, activityStyle);
+        const ws = await generateWorksheetForBook(
+          id,
+          targetGrade,
+          activityStyle,
+          false,
+          bilingualLanguage,
+        );
         if (ws) createdCount += 1;
       }
 
@@ -773,6 +940,158 @@ export function useBookBridge() {
     }));
   }, []);
 
+  const setCardCover = useCallback((bookId: string, coverDataUrl: string) => {
+    setCardCovers((prev) => {
+      if (!coverDataUrl) {
+        const next = { ...prev };
+        delete next[bookId];
+        return next;
+      }
+      return { ...prev, [bookId]: coverDataUrl };
+    });
+  }, []);
+
+  const saveCurrentSemesterArchive = useCallback(
+    async (semesterLabel: string) => {
+      const cleanLabel = semesterLabel.trim();
+      if (!cleanLabel) {
+        showToast('저장할 학기 이름을 입력해 주세요 (예: 2026-1학기).', 'warning');
+        return;
+      }
+      const summary = calculateCommitteeBudget(books, reviews, decisions, budgetSettings);
+      if (summary.selectedTitleCount === 0) {
+        showToast('아카이브할 선정 도서가 1권 이상 필요합니다.', 'warning');
+        return;
+      }
+
+      const kdcCounts: SemesterArchiveRecord['kdcCounts'] = {};
+      for (const item of summary.kdcBalance.items) {
+        kdcCounts[item.meta.code] = item.bookCount;
+      }
+      const gradeCounts: Record<string, number> = {};
+      for (const row of summary.selectedRows) {
+        const g = row.review?.recommendedGrades || '미분류';
+        gradeCounts[g] = (gradeCounts[g] ?? 0) + 1;
+      }
+
+      const record: SemesterArchiveRecord = {
+        id: `sem-${cleanLabel}`,
+        semesterLabel: cleanLabel,
+        savedAt: new Date().toISOString(),
+        schoolName: budgetSettings.schoolName || '학교 도서관',
+        selectedTitleCount: summary.selectedTitleCount,
+        totalCopyCount: summary.totalCopyCount,
+        listPriceTotal: summary.listPriceTotal,
+        discountedTotal: summary.discountedTotal,
+        discountRatePercent: summary.discountRatePercent,
+        targetBudget: summary.targetBudget,
+        kdcCounts,
+        gradeCounts,
+        sampleTitles: summary.selectedRows.slice(0, 5).map((r) => r.book.title),
+      };
+
+      await bookCacheDb.saveSemesterArchive?.(record);
+      const updated = (await bookCacheDb.listSemesterArchives?.()) ?? [];
+      setSemesterArchives(updated);
+      showToast(
+        `'${cleanLabel}' 장서 개발 이력(${record.selectedTitleCount}종 · ${record.totalCopyCount}권)을 아카이브했습니다.`,
+        'success',
+      );
+    },
+    [books, budgetSettings, decisions, reviews, showToast],
+  );
+
+  const deleteSemesterArchive = useCallback(
+    async (id: string) => {
+      await bookCacheDb.deleteSemesterArchive?.(id);
+      const updated = (await bookCacheDb.listSemesterArchives?.()) ?? [];
+      setSemesterArchives(updated);
+      showToast('선택한 학기 아카이브 기록을 삭제했습니다.', 'info');
+    },
+    [showToast],
+  );
+
+  const exportSessionJson = useCallback(() => {
+    const filename = downloadSessionBundleJson({
+      config,
+      budgetSettings,
+      books,
+      ownedBooks,
+      reviews,
+      decisions,
+      worksheets,
+      oneBookPackages,
+      cardQuotes,
+      cardCovers,
+      semesterArchives,
+    });
+    showToast(`학교 프로필 · 검토 세션(${filename})을 저장했습니다.`, 'success');
+  }, [
+    books,
+    budgetSettings,
+    cardCovers,
+    cardQuotes,
+    config,
+    decisions,
+    oneBookPackages,
+    ownedBooks,
+    reviews,
+    semesterArchives,
+    showToast,
+    worksheets,
+  ]);
+
+  const importSessionJsonFile = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const bundle = parseSessionBundle(text);
+        setConfig(bundle.config);
+        setBudgetSettings({ ...DEFAULT_BUDGET_SETTINGS, ...bundle.budgetSettings });
+        setOwnedBooks(bundle.ownedBooks);
+        setBooks(bundle.books);
+        setRawCandidates(
+          bundle.books.map((b) => ({
+            id: b.id,
+            title: b.title,
+            author: b.author,
+            publisher: b.publisher,
+            isbn: b.isbn,
+            price: b.price,
+          })),
+        );
+        const unique = bundle.books.filter((b) => b.duplicateStatus === 'UNIQUE').length;
+        const inListDuplicates = bundle.books.filter((b) => b.duplicateStatus === 'IN_LIST_DUP').length;
+        const ownedDuplicates = bundle.books.filter((b) => b.duplicateStatus === 'OWNED_DUP').length;
+        setDedupStats({
+          total: bundle.books.length,
+          unique,
+          inListDuplicates,
+          ownedDuplicates,
+        });
+        setReviews(bundle.reviews);
+        setDecisions(bundle.decisions);
+        setWorksheets(bundle.worksheets);
+        setOneBookPackages(bundle.oneBookPackages ?? {});
+        setCardQuotes(bundle.cardQuotes ?? {});
+        setCardCovers(bundle.cardCovers ?? {});
+        if (bundle.semesterArchives && bundle.semesterArchives.length > 0) {
+          for (const rec of bundle.semesterArchives) {
+            await bookCacheDb.saveSemesterArchive?.(rec);
+          }
+          setSemesterArchives((await bookCacheDb.listSemesterArchives?.()) ?? []);
+        }
+        showToast(
+          `${file.name}에서 학교 프로필 및 ${bundle.books.length}권 검토 세션을 복원했습니다.`,
+          'success',
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '세션 JSON 불러오기 실패', 'error');
+      }
+    },
+    [showToast],
+  );
+
   const resetWorkspace = useCallback(async () => {
     abortControllerRef.current?.abort();
     await bookCacheDb.clearSession();
@@ -811,6 +1130,8 @@ export function useBookBridge() {
   return {
     apiKey,
     setApiKey,
+    data4LibraryKey,
+    setData4LibraryKey,
     config,
     setConfig,
     books,
@@ -825,13 +1146,16 @@ export function useBookBridge() {
     worksheets,
     oneBookPackages,
     cardQuotes,
+    cardCovers,
     budgetSettings,
     setBudgetSettings,
+    semesterArchives,
     batchProgress,
     sessionSearchCalls,
     cacheCount,
     generatingWorksheetIds,
     generatingOneBookIds,
+    reverifyingBookIds,
     toast,
     dismissToast: () => setToast(null),
     selectedBooks,
@@ -849,6 +1173,8 @@ export function useBookBridge() {
     toggleBookSelected,
     setBookQuantity,
     setBookMemo,
+    updateBookAndReview,
+    reverifySingleBook,
     selectAllOkBooks,
     clearAllSelections,
     generateWorksheetForBook,
@@ -857,6 +1183,11 @@ export function useBookBridge() {
     generateOneBookForBook,
     updateOneBookPackage,
     setCardQuote,
+    setCardCover,
+    saveCurrentSemesterArchive,
+    deleteSemesterArchive,
+    exportSessionJson,
+    importSessionJsonFile,
     exportCommitteeCsv,
     exportBatchZip,
     clearReviewCache,

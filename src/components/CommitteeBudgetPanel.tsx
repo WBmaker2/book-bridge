@@ -1,10 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   BarChart3,
   Calculator,
+  Copy,
   Download,
+  FileSpreadsheet,
   FileText,
+  Mail,
   Percent,
   Wallet,
   X,
@@ -13,21 +17,31 @@ import {
   calculateCommitteeBudget,
   clampDiscountRate,
 } from '../services/committee/budgetCalculator';
+import { downloadEdufineBudgetXlsx } from '../services/committee/edufineExporter';
 import { buildCommitteeReportHwpx } from '../services/hwpx/committeeReportHwpxBuilder';
 import { triggerHwpxBinaryDownload } from '../services/hwpx/hwpxPackager';
+import {
+  buildParentNewsletterHwpx,
+  buildParentNoticeText,
+} from '../services/hwpx/newsletterHwpxBuilder';
 import type {
   BookInputRow,
   BookReviewResult,
   BudgetSettings,
   CommitteeDecision,
+  SemesterArchiveRecord,
 } from '../types/bookBridge';
+import { SemesterArchiveDialog } from './SemesterArchiveDialog';
 
 interface CommitteeBudgetPanelProps {
   books: BookInputRow[];
   reviews: Record<string, BookReviewResult>;
   decisions: Record<string, CommitteeDecision>;
   settings: BudgetSettings;
+  semesterArchives: SemesterArchiveRecord[];
   onChangeSettings: (next: BudgetSettings) => void;
+  onSaveSemesterArchive: (semesterLabel: string) => Promise<void>;
+  onDeleteSemesterArchive: (id: string) => Promise<void>;
   onNotify: (msg: string, kind?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
@@ -36,10 +50,14 @@ export function CommitteeBudgetPanel({
   reviews,
   decisions,
   settings,
+  semesterArchives,
   onChangeSettings,
+  onSaveSemesterArchive,
+  onDeleteSemesterArchive,
   onNotify,
 }: CommitteeBudgetPanelProps) {
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [customDiscountMode, setCustomDiscountMode] = useState(
     settings.discountRatePercent !== 0 && settings.discountRatePercent !== 10,
@@ -214,14 +232,87 @@ export function CommitteeBudgetPanel({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setReportDialogOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-emerald)] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[var(--color-emerald-dark)]"
-        >
-          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-          도서선정위원회 심의서 .hwpx
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const name = await downloadEdufineBudgetXlsx(books, reviews, decisions, settings);
+                onNotify(`K-에듀파인 산출기초서(${name})를 다운로드했습니다.`, 'success');
+              } catch (err) {
+                onNotify(
+                  `산출기초서 생성 오류: ${err instanceof Error ? err.message : String(err)}`,
+                  'error',
+                );
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+            에듀파인 산출기초서 .xlsx
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const out = await buildParentNewsletterHwpx(books, reviews, decisions, settings);
+                triggerHwpxBinaryDownload(out);
+                onNotify(`학부모 신간 안내 가정통신문(${out.filename})을 다운로드했습니다.`, 'success');
+              } catch (err) {
+                onNotify(
+                  `가정통신문 생성 오류: ${err instanceof Error ? err.message : String(err)}`,
+                  'error',
+                );
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+          >
+            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+            가정통신문 .hwpx
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const text = buildParentNoticeText(books, reviews, decisions, settings);
+              try {
+                await navigator.clipboard.writeText(text);
+                onNotify('하이클래스·e알리미용 신간 안내 공지문을 클립보드에 복사했습니다.', 'success');
+              } catch {
+                onNotify('클립보드 복사에 실패했습니다.', 'warning');
+              }
+            }}
+            className="inline-flex items-center gap-1 rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] px-2.5 py-2 text-xs font-semibold text-[var(--color-ink-muted)] transition hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+            title="하이클래스 · e알리미 · 클래스팅용 학부모 신간 안내문 복사"
+          >
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            알리미 공지
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setArchiveDialogOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-paper)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+          >
+            <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+            학기 아카이브
+            {semesterArchives.length > 0 && (
+              <span className="rounded-full bg-[var(--color-emerald-soft)] px-1.5 font-mono text-[10px] text-[var(--color-emerald)] tabular-nums">
+                {semesterArchives.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setReportDialogOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-emerald)] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[var(--color-emerald-dark)]"
+          >
+            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+            심의서 .hwpx
+          </button>
+        </div>
       </div>
 
       {/* 예산 집행률 바 */}
@@ -416,6 +507,17 @@ export function CommitteeBudgetPanel({
           </div>
         </form>
       </dialog>
+
+      <SemesterArchiveDialog
+        open={archiveDialogOpen}
+        onClose={() => setArchiveDialogOpen(false)}
+        archives={semesterArchives}
+        schoolName={settings.schoolName}
+        currentSelectedCount={summary.selectedTitleCount}
+        onSaveArchive={onSaveSemesterArchive}
+        onDeleteArchive={onDeleteSemesterArchive}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

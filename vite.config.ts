@@ -11,6 +11,7 @@ export default defineConfig({
         manualChunks: {
           genai: ['@google/genai'],
           hwpx: ['jszip', 'papaparse', 'qrcode'],
+          icons: ['lucide-react'],
           vendor: ['react', 'react-dom', 'zod', 'idb'],
         },
       },

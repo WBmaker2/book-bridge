@@ -149,6 +149,10 @@ export const readingWorksheetJsonSchema = {
       type: 'string',
       description: '읽기 전 책 표지·제목·경험을 바탕으로 생각을 여는 도입 발문 1개',
     },
+    beforeReadingTranslation: {
+      type: 'string',
+      description: '이중언어 병기가 요청된 경우 읽기 전 발문의 외국어 번역 (요청 없으면 빈 문자열)',
+    },
     duringReadingPrompts: {
       type: 'array',
       description: '책을 읽으며 표시하거나 메모해 둘 핵심 관찰 포인트 2~3개',
@@ -161,6 +165,10 @@ export const readingWorksheetJsonSchema = {
         type: 'object',
         properties: {
           question: { type: 'string', description: '학생 눈높이에 맞춘 구체적 질문' },
+          translatedQuestion: {
+            type: 'string',
+            description: '이중언어 병기가 요청된 경우 질문의 외국어 번역 (요청 없으면 빈 문자열)',
+          },
           guidanceHint: { type: 'string', description: '답변 작성에 도움을 주는 짧은 생각 힌트' },
           boxHeightLines: {
             type: 'integer',
@@ -176,6 +184,10 @@ export const readingWorksheetJsonSchema = {
       properties: {
         title: { type: 'string', description: '창의 활동 제목 (예: 주인공에게 보내는 편지)' },
         instruction: { type: 'string', description: '학생이 바로 수행할 수 있는 친절한 활동 안내' },
+        translatedInstruction: {
+          type: 'string',
+          description: '이중언어 병기가 요청된 경우 창의 활동 안내의 외국어 번역 (요청 없으면 빈 문자열)',
+        },
         boxType: {
           type: 'string',
           enum: ['DRAW_AND_WRITE', 'LETTER', 'ALT_ENDING', 'MINDMAP', 'ESSAY'],
@@ -218,11 +230,13 @@ export const readingWorksheetJsonSchema = {
 export const readingWorksheetZodSchema = z.object({
   worksheetTitle: z.string().min(1),
   beforeReadingPrompt: z.string().min(1),
+  beforeReadingTranslation: z.string().optional().default(''),
   duringReadingPrompts: z.array(z.string()).min(1).max(5),
   afterReadingQuestions: z
     .array(
       z.object({
         question: z.string().min(1),
+        translatedQuestion: z.string().optional().default(''),
         guidanceHint: z.string().default(''),
         boxHeightLines: z.number().int().min(2).max(10).default(4),
       }),
@@ -232,6 +246,7 @@ export const readingWorksheetZodSchema = z.object({
   creativeActivity: z.object({
     title: z.string().min(1),
     instruction: z.string().min(1),
+    translatedInstruction: z.string().optional().default(''),
     boxType: z
       .enum(['DRAW_AND_WRITE', 'LETTER', 'ALT_ENDING', 'MINDMAP', 'ESSAY'])
       .default('DRAW_AND_WRITE'),

@@ -1,14 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  Check,
   CheckCircle2,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   HelpCircle,
+  Loader2,
+  Pencil,
+  RefreshCw,
   Search,
   Square,
+  X,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -16,9 +23,12 @@ import type {
   BookReviewResult,
   BudgetSettings,
   CommitteeDecision,
+  KdcMajorCode,
+  ReviewFlag,
+  SemesterArchiveRecord,
 } from '../../types/bookBridge';
 import { clampCopyQuantity } from '../../services/committee/budgetCalculator';
-import { resolveBookKdc } from '../../services/kdc/kdcClassifier';
+import { KDC_CATEGORIES, resolveBookKdc } from '../../services/kdc/kdcClassifier';
 import { CommitteeBudgetPanel } from '../CommitteeBudgetPanel';
 
 interface SelectionReviewTabProps {
@@ -26,10 +36,25 @@ interface SelectionReviewTabProps {
   reviews: Record<string, BookReviewResult>;
   decisions: Record<string, CommitteeDecision>;
   budgetSettings: BudgetSettings;
+  semesterArchives: SemesterArchiveRecord[];
+  reverifyingBookIds: string[];
   onChangeBudgetSettings: (next: BudgetSettings) => void;
+  onSaveSemesterArchive: (semesterLabel: string) => Promise<void>;
+  onDeleteSemesterArchive: (id: string) => Promise<void>;
   onToggleSelect: (bookId: string) => void;
   onChangeQuantity: (bookId: string, quantity: number) => void;
   onChangeMemo: (bookId: string, memo: string) => void;
+  onUpdateBookAndReview: (
+    bookId: string,
+    bookPatch: Partial<Pick<BookInputRow, 'title' | 'author' | 'publisher' | 'isbn' | 'price'>>,
+    reviewPatch?: Partial<
+      Pick<
+        BookReviewResult,
+        'summary' | 'recommendedGrades' | 'kdcCode' | 'reviewFlag' | 'reviewReason'
+      >
+    >,
+  ) => void;
+  onReverifySingleBook: (bookId: string) => Promise<void>;
   onSelectAllOk: () => void;
   onClearAllSelections: () => void;
   onGoToWorksheetTab: () => void;
@@ -43,10 +68,16 @@ export function SelectionReviewTab({
   reviews,
   decisions,
   budgetSettings,
+  semesterArchives,
+  reverifyingBookIds,
   onChangeBudgetSettings,
+  onSaveSemesterArchive,
+  onDeleteSemesterArchive,
   onToggleSelect,
   onChangeQuantity,
   onChangeMemo,
+  onUpdateBookAndReview,
+  onReverifySingleBook,
   onSelectAllOk,
   onClearAllSelections,
   onGoToWorksheetTab,
@@ -54,6 +85,64 @@ export function SelectionReviewTab({
 }: SelectionReviewTabProps) {
   const [filter, setFilter] = useState<ReviewFilter>('ALL');
   const [query, setQuery] = useState('');
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [pageIndex, setPageIndex] = useState<number>(0);
+
+  // 인라인 편집 중인 행 상태
+  const [editingBookId, setEditingBookId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    title: string;
+    author: string;
+    publisher: string;
+    isbn: string;
+    price: string;
+    summary: string;
+    recommendedGrades: string;
+    kdcCode: KdcMajorCode;
+    reviewFlag: ReviewFlag;
+    reviewReason: string;
+  } | null>(null);
+
+  const openInlineEditor = (book: BookInputRow, rev?: BookReviewResult) => {
+    const kdc = resolveBookKdc(book, rev);
+    setEditingBookId(book.id);
+    setEditDraft({
+      title: book.title,
+      author: book.author,
+      publisher: book.publisher,
+      isbn: book.isbn,
+      price: book.price ? String(book.price) : '',
+      summary: rev?.summary ?? '',
+      recommendedGrades: rev?.recommendedGrades ?? '초등 4~6학년',
+      kdcCode: rev?.kdcCode ?? kdc.code,
+      reviewFlag: rev?.reviewFlag ?? 'OK',
+      reviewReason: rev?.reviewReason ?? '',
+    });
+  };
+
+  const commitInlineEditor = () => {
+    if (!editingBookId || !editDraft) return;
+    const parsedPrice = Number(editDraft.price.replace(/[^0-9]/g, ''));
+    onUpdateBookAndReview(
+      editingBookId,
+      {
+        title: editDraft.title.trim() || '제목 없음',
+        author: editDraft.author.trim(),
+        publisher: editDraft.publisher.trim(),
+        isbn: editDraft.isbn.trim(),
+        price: parsedPrice > 0 ? parsedPrice : undefined,
+      },
+      {
+        summary: editDraft.summary.trim(),
+        recommendedGrades: editDraft.recommendedGrades.trim() || '확인 불가',
+        kdcCode: editDraft.kdcCode,
+        reviewFlag: editDraft.reviewFlag,
+        reviewReason: editDraft.reviewReason.trim(),
+      },
+    );
+    setEditingBookId(null);
+    setEditDraft(null);
+  };
 
   const counts = useMemo(() => {
     let ok = 0;
@@ -127,6 +216,17 @@ export function SelectionReviewTab({
       return hay.includes(q);
     });
   }, [books, filter, query, reviews]);
+
+  useEffect(() => {
+    setPageIndex(0);
+  }, [filter, query, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBooks.length / pageSize));
+  const safePageIndex = Math.min(pageIndex, totalPages - 1);
+  const paginatedBooks = useMemo(
+    () => filteredBooks.slice(safePageIndex * pageSize, (safePageIndex + 1) * pageSize),
+    [filteredBooks, pageSize, safePageIndex],
+  );
 
   const renderStatusBadge = (book: BookInputRow, rev?: BookReviewResult) => {
     if (book.duplicateStatus !== 'UNIQUE') {
@@ -217,7 +317,10 @@ export function SelectionReviewTab({
         reviews={reviews}
         decisions={decisions}
         settings={budgetSettings}
+        semesterArchives={semesterArchives}
         onChangeSettings={onChangeBudgetSettings}
+        onSaveSemesterArchive={onSaveSemesterArchive}
+        onDeleteSemesterArchive={onDeleteSemesterArchive}
         onNotify={onNotify}
       />
 
@@ -335,19 +438,172 @@ export function SelectionReviewTab({
             </tr>
           </thead>
           <tbody>
-            {filteredBooks.length === 0 ? (
+            {paginatedBooks.length === 0 ? (
               <tr>
                 <td colSpan={7} className="py-12 text-center text-sm text-[var(--color-ink-muted)]">
                   선택한 조건에 해당하는 도서가 없습니다.
                 </td>
               </tr>
             ) : (
-              filteredBooks.map((book) => {
+              paginatedBooks.map((book) => {
                 const rev = reviews[book.id];
                 const dec = decisions[book.id] ?? { selected: false, memo: '', quantity: 1 };
                 const qty = clampCopyQuantity(dec.quantity);
                 const kdc = rev && rev.verificationStatus !== 'NOT_FOUND' ? resolveBookKdc(book, rev) : null;
                 const isDup = book.duplicateStatus !== 'UNIQUE';
+                const isEditing = editingBookId === book.id && editDraft !== null;
+                const isReverifying = reverifyingBookIds.includes(book.id);
+
+                if (isEditing && editDraft) {
+                  return (
+                    <tr key={book.id} className="bg-[var(--color-paper)]">
+                      <td colSpan={7} className="p-4">
+                        <div className="space-y-3 rounded-xl border border-[var(--color-emerald)]/40 bg-white p-4">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-[var(--color-emerald)]">
+                              도서 서지 · 검토 정보 인라인 편집
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={commitInlineEditor}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--color-emerald)] px-3 py-1 text-xs font-semibold text-white hover:bg-[var(--color-emerald-dark)]"
+                              >
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                저장
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingBookId(null);
+                                  setEditDraft(null);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1 text-xs font-semibold text-[var(--color-ink-muted)] hover:bg-[var(--color-linen)]"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                취소
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-5">
+                            <input
+                              type="text"
+                              value={editDraft.title}
+                              onChange={(e) => setEditDraft({ ...editDraft, title: e.target.value })}
+                              placeholder="도서명"
+                              aria-label="도서명 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 text-xs font-semibold sm:col-span-2"
+                            />
+                            <input
+                              type="text"
+                              value={editDraft.author}
+                              onChange={(e) => setEditDraft({ ...editDraft, author: e.target.value })}
+                              placeholder="저자"
+                              aria-label="저자 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={editDraft.publisher}
+                              onChange={(e) =>
+                                setEditDraft({ ...editDraft, publisher: e.target.value })
+                              }
+                              placeholder="출판사"
+                              aria-label="출판사 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={editDraft.isbn}
+                              onChange={(e) => setEditDraft({ ...editDraft, isbn: e.target.value })}
+                              placeholder="ISBN"
+                              aria-label="ISBN 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 font-mono text-xs"
+                            />
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-4">
+                            <input
+                              type="number"
+                              value={editDraft.price}
+                              onChange={(e) => setEditDraft({ ...editDraft, price: e.target.value })}
+                              placeholder="정가(원)"
+                              aria-label="정가 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 font-mono text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={editDraft.recommendedGrades}
+                              onChange={(e) =>
+                                setEditDraft({ ...editDraft, recommendedGrades: e.target.value })
+                              }
+                              placeholder="권장 학년 (예: 초등 5~6학년)"
+                              aria-label="권장 학년 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 text-xs"
+                            />
+                            <select
+                              value={editDraft.kdcCode}
+                              onChange={(e) =>
+                                setEditDraft({
+                                  ...editDraft,
+                                  kdcCode: e.target.value as KdcMajorCode,
+                                })
+                              }
+                              aria-label="KDC 분류 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 text-xs"
+                            >
+                              {KDC_CATEGORIES.map((c) => (
+                                <option key={c.code} value={c.code}>
+                                  {c.shortLabel} ({c.name})
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={editDraft.reviewFlag}
+                              onChange={(e) =>
+                                setEditDraft({
+                                  ...editDraft,
+                                  reviewFlag: e.target.value as ReviewFlag,
+                                })
+                              }
+                              aria-label="검토 상태 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 text-xs"
+                            >
+                              <option value="OK">선정 적합 (OK)</option>
+                              <option value="CHECK_AGE_FIT">학년 적합 검토</option>
+                              <option value="CHECK_SENSITIVE_CONTENT">유의사항 확인</option>
+                              <option value="NOT_FOUND">정보 미확인</option>
+                            </select>
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            <textarea
+                              rows={2}
+                              value={editDraft.summary}
+                              onChange={(e) =>
+                                setEditDraft({ ...editDraft, summary: e.target.value })
+                              }
+                              placeholder="핵심 줄거리"
+                              aria-label="줄거리 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 text-xs"
+                            />
+                            <textarea
+                              rows={2}
+                              value={editDraft.reviewReason}
+                              onChange={(e) =>
+                                setEditDraft({ ...editDraft, reviewReason: e.target.value })
+                              }
+                              placeholder="선정 적합 근거 / 유의사항"
+                              aria-label="검토 사유 편집"
+                              className="rounded-lg border border-[var(--color-line-strong)] px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }
 
                 return (
                   <tr
@@ -498,15 +754,42 @@ export function SelectionReviewTab({
                     </td>
 
                     <td data-label="위원회 의견 메모">
-                      <input
-                        type="text"
-                        value={dec.memo}
-                        disabled={isDup}
-                        onChange={(e) => onChangeMemo(book.id, e.target.value)}
-                        placeholder={isDup ? '중복 제외됨' : '비고·배치 서가 메모'}
-                        aria-label={`${book.title} 위원회 메모`}
-                        className="w-full rounded-lg border border-[var(--color-line)] bg-[var(--color-paper)] px-2.5 py-1.5 text-xs text-[var(--color-ink)] placeholder:text-[#8E9690] focus:border-[var(--color-emerald)] focus:bg-[var(--color-ivory)] disabled:opacity-45"
-                      />
+                      <div className="space-y-1.5">
+                        <input
+                          type="text"
+                          value={dec.memo}
+                          disabled={isDup}
+                          onChange={(e) => onChangeMemo(book.id, e.target.value)}
+                          placeholder={isDup ? '중복 제외됨' : '비고·배치 서가 메모'}
+                          aria-label={`${book.title} 위원회 메모`}
+                          className="w-full rounded-lg border border-[var(--color-line)] bg-[var(--color-paper)] px-2.5 py-1.5 text-xs text-[var(--color-ink)] placeholder:text-[#8E9690] focus:border-[var(--color-emerald)] focus:bg-[var(--color-ivory)] disabled:opacity-45"
+                        />
+                        {!isDup && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openInlineEditor(book, rev)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-muted)] hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+                            >
+                              <Pencil className="h-3 w-3" aria-hidden="true" />
+                              편집
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isReverifying}
+                              onClick={() => void onReverifySingleBook(book.id)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-muted)] hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)] disabled:opacity-45"
+                            >
+                              {isReverifying ? (
+                                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                              )}
+                              단건 재검증
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -515,6 +798,57 @@ export function SelectionReviewTab({
           </tbody>
         </table>
       </div>
+
+      {/* 대량 목록 페이지네이션 바 */}
+      {filteredBooks.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-line)] bg-[var(--color-ivory)] px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-[var(--color-ink-muted)] tabular-nums">
+            <span>
+              총 <strong className="font-mono text-[var(--color-ink)]">{filteredBooks.length}</strong>권 중{' '}
+              {safePageIndex * pageSize + 1}~
+              {Math.min((safePageIndex + 1) * pageSize, filteredBooks.length)} 표시
+            </span>
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              aria-label="페이지당 표시 권수"
+              className="rounded-lg border border-[var(--color-line-strong)] bg-[var(--color-paper)] px-2 py-1 text-xs font-semibold text-[var(--color-ink)]"
+            >
+              <option value={25}>25권씩 보기</option>
+              <option value={50}>50권씩 보기</option>
+              <option value={100}>100권씩 보기</option>
+            </select>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePageIndex === 0}
+                onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                aria-label="이전 페이지"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-line-strong)] bg-white px-2.5 py-1 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-linen)] disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                이전
+              </button>
+              <span className="px-2 font-mono text-xs font-semibold text-[var(--color-ink)] tabular-nums">
+                {safePageIndex + 1} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePageIndex >= totalPages - 1}
+                onClick={() => setPageIndex((p) => Math.min(totalPages - 1, p + 1))}
+                aria-label="다음 페이지"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-line-strong)] bg-white px-2.5 py-1 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-linen)] disabled:opacity-40"
+              >
+                다음
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -278,6 +278,9 @@ export function buildStudentWorksheetSectionXml(
   // 3. 읽기 전 예상하기
   parts.push(buildTextParagraph('1. 읽기 전 생각 열기', 2, 3));
   parts.push(buildTextParagraph(worksheet.beforeReadingPrompt, 0, questionChar));
+  if (worksheet.beforeReadingTranslation) {
+    parts.push(buildTextParagraph(`   ${worksheet.beforeReadingTranslation}`, 0, 5));
+  }
   const beforeBoxH = lower ? 4200 : 3800;
   parts.push(
     buildTableParagraph(
@@ -329,6 +332,9 @@ export function buildStudentWorksheetSectionXml(
   parts.push(buildTextParagraph('3. 읽은 뒤 깊이 생각하는 질문', 2, 3));
   worksheet.afterReadingQuestions.forEach((q, idx) => {
     parts.push(buildTextParagraph(`Q${idx + 1}. ${q.question}`, 0, questionChar));
+    if (q.translatedQuestion) {
+      parts.push(buildTextParagraph(`   ${q.translatedQuestion}`, 0, 5));
+    }
     if (q.guidanceHint) {
       parts.push(buildTextParagraph(`   도움말: ${q.guidanceHint}`, 0, 5));
     }
@@ -357,6 +363,9 @@ export function buildStudentWorksheetSectionXml(
   // 6. 창의 표현 활동 대형 박스
   parts.push(buildTextParagraph(`4. 창의 표현 활동 — ${worksheet.creativeActivity.title}`, 2, 3));
   parts.push(buildTextParagraph(worksheet.creativeActivity.instruction, 0, bodyChar));
+  if (worksheet.creativeActivity.translatedInstruction) {
+    parts.push(buildTextParagraph(`   ${worksheet.creativeActivity.translatedInstruction}`, 0, 5));
+  }
   const creativeLabel = BOX_TYPE_GUIDE[worksheet.creativeActivity.boxType] ?? '창의 표현 활동 공간';
   const creativeHeight = lower ? 15000 : 12500;
   parts.push(

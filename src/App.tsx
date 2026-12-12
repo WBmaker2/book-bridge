@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
   BookOpen,
@@ -14,10 +14,16 @@ import {
 import { ApiKeyDialog } from './components/ApiKeyDialog';
 import { BatchProgressBar } from './components/BatchProgressBar';
 import { BookImportPanel } from './components/BookImportPanel';
+import { StudentPlayView } from './components/StudentPlayView';
 import { CurriculumCurationTab } from './components/tabs/CurriculumCurationTab';
 import { ReadingWorksheetTab } from './components/tabs/ReadingWorksheetTab';
 import { SelectionReviewTab } from './components/tabs/SelectionReviewTab';
 import { useBookBridge } from './hooks/useBookBridge';
+import {
+  decodeStudentPlayToken,
+  extractPlayTokenFromHash,
+  type StudentPlayPayload,
+} from './services/share/studentShareCodec';
 
 type WorkspaceTab = 'REVIEW' | 'CURATION' | 'WORKSHEET';
 
@@ -31,7 +37,40 @@ export default function App() {
   const state = useBookBridge();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('REVIEW');
   const [apiDialogOpen, setApiDialogOpen] = useState(false);
+  const [studentPlayPayload, setStudentPlayPayload] = useState<StudentPlayPayload | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // 서버 없는 학생 참여형 QR 링크(#play=...) 감지
+  useEffect(() => {
+    let cancelled = false;
+    const syncHash = async () => {
+      const token = extractPlayTokenFromHash(window.location.hash);
+      if (!token) {
+        if (!cancelled) setStudentPlayPayload(null);
+        return;
+      }
+      const decoded = await decodeStudentPlayToken(token);
+      if (!cancelled) setStudentPlayPayload(decoded);
+    };
+    void syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('hashchange', syncHash);
+    };
+  }, []);
+
+  if (studentPlayPayload) {
+    return (
+      <StudentPlayView
+        payload={studentPlayPayload}
+        onExitToTeacherMode={() => {
+          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+          setStudentPlayPayload(null);
+        }}
+      />
+    );
+  }
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const idx = TABS.findIndex((t) => t.id === activeTab);
@@ -240,10 +279,16 @@ export default function App() {
                 reviews={state.reviews}
                 decisions={state.decisions}
                 budgetSettings={state.budgetSettings}
+                semesterArchives={state.semesterArchives}
+                reverifyingBookIds={state.reverifyingBookIds}
                 onChangeBudgetSettings={state.setBudgetSettings}
+                onSaveSemesterArchive={state.saveCurrentSemesterArchive}
+                onDeleteSemesterArchive={state.deleteSemesterArchive}
                 onToggleSelect={state.toggleBookSelected}
                 onChangeQuantity={state.setBookQuantity}
                 onChangeMemo={state.setBookMemo}
+                onUpdateBookAndReview={state.updateBookAndReview}
+                onReverifySingleBook={state.reverifySingleBook}
                 onSelectAllOk={state.selectAllOkBooks}
                 onClearAllSelections={state.clearAllSelections}
                 onGoToWorksheetTab={() => setActiveTab('WORKSHEET')}
@@ -263,7 +308,9 @@ export default function App() {
                 reviews={state.reviews}
                 decisions={state.decisions}
                 cardQuotes={state.cardQuotes}
+                cardCovers={state.cardCovers}
                 onChangeCardQuote={state.setCardQuote}
+                onChangeCardCover={state.setCardCover}
                 onToggleSelect={state.toggleBookSelected}
                 onNotify={state.showToast}
               />
@@ -320,15 +367,19 @@ export default function App() {
         </div>
       </footer>
 
-      {/* API 키 & 캐시 설정 네이티브 모달 */}
+      {/* API 키 & 공공 서지 & 세션 설정 네이티브 모달 */}
       <ApiKeyDialog
         open={apiDialogOpen}
         onClose={() => setApiDialogOpen(false)}
         apiKey={state.apiKey}
         onSaveApiKey={state.setApiKey}
+        data4LibraryKey={state.data4LibraryKey}
+        onSaveData4LibraryKey={state.setData4LibraryKey}
         cacheCount={state.cacheCount}
         sessionSearchCalls={state.sessionSearchCalls}
         onClearCache={state.clearReviewCache}
+        onExportSessionJson={state.exportSessionJson}
+        onImportSessionJson={state.importSessionJsonFile}
       />
 
       {/* 토스트 알림 */}

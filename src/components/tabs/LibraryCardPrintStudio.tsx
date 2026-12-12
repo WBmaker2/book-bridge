@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Grid2x2,
+  ImagePlus,
   LayoutGrid,
   Palette,
   Printer,
@@ -9,6 +10,7 @@ import {
   Rows2,
   Scissors,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { resolveBookKdc } from '../../services/kdc/kdcClassifier';
 import {
@@ -29,7 +31,9 @@ export interface CuratedCardEntry {
 interface LibraryCardPrintStudioProps {
   entries: CuratedCardEntry[];
   cardQuotes: Record<string, string>;
+  cardCovers: Record<string, string>;
   onChangeQuote: (bookId: string, quote: string) => void;
+  onChangeCover: (bookId: string, coverUrl: string) => void;
   subjectLabel: string;
 }
 
@@ -138,7 +142,9 @@ function chunkArray<T>(items: T[], size: number): T[][] {
 export function LibraryCardPrintStudio({
   entries,
   cardQuotes,
+  cardCovers,
   onChangeQuote,
+  onChangeCover,
   subjectLabel,
 }: LibraryCardPrintStudioProps) {
   const [layout, setLayout] = useState<CardLayoutPreset>('GRID_2X2');
@@ -146,6 +152,7 @@ export function LibraryCardPrintStudio({
   const [bannerLabel, setBannerLabel] = useState<string>('우리 학교 도서관 · 신간 교과 연계 추천 도서');
   const [showGradeBadge, setShowGradeBadge] = useState(true);
   const [showKdcBadge, setShowKdcBadge] = useState(true);
+  const [showCoverImage, setShowCoverImage] = useState(true);
   const [showCurriculum, setShowCurriculum] = useState(true);
   const [showQuote, setShowQuote] = useState(true);
   const [showCutLines, setShowCutLines] = useState(true);
@@ -153,6 +160,16 @@ export function LibraryCardPrintStudio({
   const [qrMode, setQrMode] = useState<CardQrMode>('BOOK_SOURCE');
   const [customQrUrl, setCustomQrUrl] = useState('');
   const [qrSvgMap, setQrSvgMap] = useState<Record<string, { svg: string; caption: string; url: string }>>({});
+
+  const handleUploadCoverFile = (bookId: string, file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onChangeCover(bookId, reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const meta = LAYOUT_META[layout];
   const palette = THEME_STYLES[theme];
@@ -334,6 +351,15 @@ export function LibraryCardPrintStudio({
             <label className="inline-flex cursor-pointer items-center gap-1.5">
               <input
                 type="checkbox"
+                checked={showCoverImage}
+                onChange={(e) => setShowCoverImage(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
+              />
+              책 표지
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
                 checked={showCurriculum}
                 onChange={(e) => setShowCurriculum(e.target.checked)}
                 className="h-3.5 w-3.5 rounded accent-[var(--color-emerald)]"
@@ -478,7 +504,7 @@ export function LibraryCardPrintStudio({
                         </div>
                       </div>
 
-                      {/* 도서명 & 서지 정보 */}
+                      {/* 도서명 & 서지 정보 (+ 선택적 책 표지 이미지) */}
                       <div
                         className={
                           isCompact
@@ -488,23 +514,71 @@ export function LibraryCardPrintStudio({
                               : 'space-y-2.5 p-4'
                         }
                       >
-                        <div>
-                          <h3
-                            className={`font-serif font-bold leading-snug text-[#1F2421] ${
-                              isPoster ? 'text-xl' : isCompact ? 'text-sm' : 'text-base'
-                            }`}
-                          >
-                            『{book.title}』
-                          </h3>
-                          <p
-                            className={`mt-0.5 text-[#545B56] ${
-                              isPoster ? 'text-xs' : 'text-[11px]'
-                            }`}
-                          >
-                            {book.author || '저자 미상'} 지음
-                            {book.publisher ? ` · ${book.publisher}` : ''}
-                            {book.isbn && !isCompact ? ` · ISBN ${book.isbn}` : ''}
-                          </p>
+                        <div className="flex items-start gap-3">
+                          {showCoverImage && (
+                            <div className="shrink-0">
+                              {cardCovers[book.id] || review.coverImageUrl ? (
+                                <div className="relative">
+                                  <img
+                                    src={cardCovers[book.id] || review.coverImageUrl}
+                                    alt={`${book.title} 표지`}
+                                    className={`rounded-md border border-[#D6D0C4] object-cover shadow-xs ${
+                                      isPoster ? 'h-24 w-17' : isCompact ? 'h-16 w-11' : 'h-20 w-14'
+                                    }`}
+                                  />
+                                  {cardCovers[book.id] && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onChangeCover(book.id, '')}
+                                      aria-label={`${book.title} 표지 삭제`}
+                                      className="no-print absolute -right-1.5 -top-1.5 rounded-full bg-[#1F2421] p-0.5 text-white shadow hover:bg-[var(--color-rose)]"
+                                    >
+                                      <X className="h-2.5 w-2.5" aria-hidden="true" />
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <label
+                                  title="책 표지 이미지 첨부 (인쇄 시 미첨부 슬롯은 자동 숨김)"
+                                  className={`no-print flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed border-[#C9C1B2] bg-[var(--color-paper)] text-[9px] font-semibold text-[var(--color-ink-muted)] transition hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)] ${
+                                    isPoster ? 'h-24 w-17' : isCompact ? 'h-14 w-11' : 'h-18 w-14'
+                                  }`}
+                                >
+                                  <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span className="mt-0.5">표지</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="sr-only"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) handleUploadCoverFile(book.id, f);
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="min-w-0 flex-1">
+                            <h3
+                              className={`font-serif font-bold leading-snug text-[#1F2421] ${
+                                isPoster ? 'text-xl' : isCompact ? 'text-sm' : 'text-base'
+                              }`}
+                            >
+                              『{book.title}』
+                            </h3>
+                            <p
+                              className={`mt-0.5 text-[#545B56] ${
+                                isPoster ? 'text-xs' : 'text-[11px]'
+                              }`}
+                            >
+                              {book.author || '저자 미상'} 지음
+                              {book.publisher ? ` · ${book.publisher}` : ''}
+                              {book.isbn && !isCompact ? ` · ISBN ${book.isbn}` : ''}
+                            </p>
+                          </div>
                         </div>
 
                         {/* 핵심 줄거리 */}

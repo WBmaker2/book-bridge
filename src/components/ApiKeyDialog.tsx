@@ -1,14 +1,30 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Database, ExternalLink, Eye, EyeOff, KeyRound, ShieldCheck, Trash2, X } from 'lucide-react';
+import {
+  Database,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Library,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 
 interface ApiKeyDialogProps {
   open: boolean;
   onClose: () => void;
   apiKey: string;
   onSaveApiKey: (key: string) => void;
+  data4LibraryKey: string;
+  onSaveData4LibraryKey: (key: string) => void;
   cacheCount: number;
   sessionSearchCalls: number;
   onClearCache: () => Promise<void>;
+  onExportSessionJson: () => void;
+  onImportSessionJson: (file: File) => Promise<void>;
 }
 
 export function ApiKeyDialog({
@@ -16,18 +32,25 @@ export function ApiKeyDialog({
   onClose,
   apiKey,
   onSaveApiKey,
+  data4LibraryKey,
+  onSaveData4LibraryKey,
   cacheCount,
   sessionSearchCalls,
   onClearCache,
+  onExportSessionJson,
+  onImportSessionJson,
 }: ApiKeyDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const titleId = useId();
   const [draftKey, setDraftKey] = useState(apiKey);
+  const [draftD4lKey, setDraftD4lKey] = useState(data4LibraryKey);
   const [showKey, setShowKey] = useState(false);
 
   useEffect(() => {
     setDraftKey(apiKey);
-  }, [apiKey, open]);
+    setDraftD4lKey(data4LibraryKey);
+  }, [apiKey, data4LibraryKey, open]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -40,7 +63,6 @@ export function ApiKeyDialog({
     }
   }, [open]);
 
-  // Safari fallback for closedby="any" (press & release outside backdrop)
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -87,6 +109,9 @@ export function ApiKeyDialog({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSaveApiKey(draftKey);
+    if (draftD4lKey !== data4LibraryKey) {
+      onSaveData4LibraryKey(draftD4lKey);
+    }
     dialogRef.current?.close();
   };
 
@@ -95,7 +120,7 @@ export function ApiKeyDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
-      className="w-[min(520px,calc(100vw-2rem))] rounded-2xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] p-0 text-[var(--color-ink)] shadow-2xl"
+      className="w-[min(560px,calc(100vw-2rem))] rounded-2xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] p-0 text-[var(--color-ink)] shadow-2xl"
     >
       <div className="flex items-start justify-between border-b border-[var(--color-line)] bg-[var(--color-linen)] px-6 py-4">
         <div className="flex items-center gap-2.5">
@@ -104,10 +129,10 @@ export function ApiKeyDialog({
           </div>
           <div>
             <h1 id={titleId} className="text-base font-bold text-[var(--color-ink)]">
-              Google AI Studio API 키 설정 (BYOK)
+              API 키 · 공공 서지 · 학교 세션 설정
             </h1>
             <p className="text-xs text-[var(--color-ink-muted)]">
-              gemini-3.5-flash-lite · Google Search Grounding 무료 한도 보호
+              gemini-3.5-flash-lite BYOK · 도서관 정보나루 하이브리드 · JSON 협업 공유
             </p>
           </div>
         </div>
@@ -121,10 +146,11 @@ export function ApiKeyDialog({
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5 p-6">
+      <form onSubmit={handleSubmit} className="space-y-4 p-6">
+        {/* Gemini API Key */}
         <div className="space-y-2">
           <label htmlFor="gemini-api-key-input" className="block text-sm font-semibold text-[var(--color-ink)]">
-            Gemini API Key
+            Google AI Studio API Key (필수: 실시간 AI 검증)
           </label>
           <div className="relative">
             <input
@@ -150,7 +176,7 @@ export function ApiKeyDialog({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-emerald)]" aria-hidden="true" />
-              키는 현재 브라우저(localStorage)에만 보관되며 외부 서버로 전송되지 않습니다.
+              키는 현재 브라우저에만 보관됩니다.
             </span>
             <a
               href="https://aistudio.google.com/apikey"
@@ -164,28 +190,110 @@ export function ApiKeyDialog({
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-paper)] p-4">
+        {/* 도서관 정보나루 공공 서지 API Key (선택) */}
+        <div className="space-y-1.5 rounded-xl border border-[var(--color-line)] bg-[var(--color-paper)] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="d4l-api-key-input"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--color-ink)]"
+            >
+              <Library className="h-3.5 w-3.5 text-[var(--color-emerald)]" aria-hidden="true" />
+              도서관 정보나루(data4library.kr) 인증키 (선택)
+            </label>
+            <a
+              href="https://www.data4library.kr/apiUtilization"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-emerald)] hover:underline"
+            >
+              무료 신청
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          </div>
+          <input
+            id="d4l-api-key-input"
+            type="password"
+            value={draftD4lKey}
+            onChange={(e) => setDraftD4lKey(e.target.value)}
+            placeholder="미입력 시 공개 ISBN 서지(Google Books) 자동 폴백"
+            autoComplete="off"
+            spellCheck={false}
+            className="w-full rounded-lg border border-[var(--color-line-strong)] bg-white px-3 py-2 font-mono text-xs text-[var(--color-ink)] placeholder:text-[#8E9690] focus:border-[var(--color-emerald)]"
+          />
+          <p className="text-[11px] text-[var(--color-ink-muted)]">
+            ISBN 보유 신간에 대해 실제 공공 도서관 KDC 청구기호·책 표지 URL을 사전 보강해 Search 정확도를 높입니다.
+          </p>
+        </div>
+
+        {/* 학교 프로필 · 작업 세션 JSON 내보내기 / 불러오기 */}
+        <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-paper)] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-[var(--color-ink)]">
+                학교 프로필 · 검토 세션 파일 공유 (.json)
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--color-ink-muted)]">
+                학교 설정·검토 결과·선정 메모·활동지를 파일로 백업하거나 동료 교사와 공유합니다.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onExportSessionJson}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-line-strong)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                JSON 저장
+              </button>
+              <input
+                ref={jsonInputRef}
+                type="file"
+                accept=".json"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    void onImportSessionJson(file);
+                    dialogRef.current?.close();
+                  }
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => jsonInputRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-line-strong)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                불러오기
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* IndexedDB 캐시 */}
+        <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-paper)] p-3.5">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-ink)]">
               <Database className="h-4 w-4 text-[var(--color-emerald)]" aria-hidden="true" />
               IndexedDB 도서 검증 캐시
             </div>
-            <span className="rounded-full bg-[var(--color-emerald-soft)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--color-emerald)] tabular-nums">
-              캐시 {cacheCount}권 · 이번 세션 Search {sessionSearchCalls}회
+            <span className="rounded-full bg-[var(--color-emerald-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--color-emerald)] tabular-nums">
+              캐시 {cacheCount}권 · 세션 Search {sessionSearchCalls}회
             </span>
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-ink-muted)]">
-            10~15권 배치 검증이 끝난 도서는 ISBN·제목 기준으로 로컬 캐시에 저장되어, 다음 학기 목록에 다시 올라와도 Google Search 무료 한도(월 5,000건)를 소비하지 않습니다.
-          </p>
-          <div className="mt-3 flex justify-end">
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <p className="text-[11px] text-[var(--color-ink-muted)]">
+              검증된 ISBN은 재검색을 건너뛰어 무료 Search 한도(월 5,000건)를 절약합니다.
+            </p>
             <button
               type="button"
               onClick={() => void onClearCache()}
               disabled={cacheCount === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-line-strong)] bg-[var(--color-ivory)] px-3 py-1.5 text-xs font-medium text-[var(--color-ink-muted)] transition hover:border-[var(--color-rose)] hover:text-[var(--color-rose)] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--color-line-strong)] bg-white px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink-muted)] hover:border-[var(--color-rose)] hover:text-[var(--color-rose)] disabled:opacity-45"
             >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              도서 검증 캐시 비우기
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
+              캐시 비우기
             </button>
           </div>
         </div>
@@ -204,7 +312,7 @@ export function ApiKeyDialog({
             </button>
           ) : (
             <span className="text-xs text-[var(--color-ink-muted)]">
-              키가 없어도 샘플 데이터로 즉시 체험할 수 있습니다.
+              키가 없어도 샘플 데이터로 즉시 체험 가능합니다.
             </span>
           )}
           <div className="flex items-center gap-2">

@@ -21,7 +21,9 @@ interface CurriculumCurationTabProps {
   reviews: Record<string, BookReviewResult>;
   decisions: Record<string, CommitteeDecision>;
   cardQuotes: Record<string, string>;
+  cardCovers: Record<string, string>;
   onChangeCardQuote: (bookId: string, quote: string) => void;
+  onChangeCardCover: (bookId: string, coverUrl: string) => void;
   onToggleSelect: (bookId: string) => void;
   onNotify: (msg: string, kind?: 'success' | 'info' | 'warning') => void;
 }
@@ -33,7 +35,9 @@ export function CurriculumCurationTab({
   reviews,
   decisions,
   cardQuotes,
+  cardCovers,
   onChangeCardQuote,
+  onChangeCardCover,
   onToggleSelect,
   onNotify,
 }: CurriculumCurationTabProps) {
@@ -275,7 +279,9 @@ export function CurriculumCurationTab({
         <LibraryCardPrintStudio
           entries={visibleEntries.map(({ book, review }) => ({ book, review }))}
           cardQuotes={cardQuotes}
+          cardCovers={cardCovers}
           onChangeQuote={onChangeCardQuote}
+          onChangeCover={onChangeCardCover}
           subjectLabel={
             selectedSubject === '전체' ? '전 교과 추천' : `${selectedSubject} 교과 연계`
           }

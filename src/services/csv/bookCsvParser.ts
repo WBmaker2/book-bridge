@@ -22,11 +22,50 @@ export interface CsvParseResult {
   activeSheetName?: string;
 }
 
-const TITLE_HEADERS = ['도서명', '서명', '제목', '책제목', '책이름', '도서제목', 'title', 'booktitle', 'name'];
-const AUTHOR_HEADERS = ['저자', '지은이', '저자명', '글', '작가', 'author', 'writer'];
-const PUBLISHER_HEADERS = ['출판사', '발행처', '출판', '출판사명', 'publisher'];
-const ISBN_HEADERS = ['isbn', 'isbn13', 'isbn10', 'isbn-13', 'isbn-10', '국제표준도서번호', '표준번호'];
-const PRICE_HEADERS = ['정가', '가격', '단가', '도서가격', 'price', 'cost'];
+const TITLE_HEADERS = [
+  '도서명',
+  '서명',
+  '자료명',
+  '제목',
+  '책제목',
+  '책이름',
+  '도서제목',
+  '표제',
+  'title',
+  'booktitle',
+  'name',
+];
+const AUTHOR_HEADERS = [
+  '저자',
+  '저자사항',
+  '저자명',
+  '지은이',
+  '글',
+  '작가',
+  '저작자',
+  'author',
+  'writer',
+];
+const PUBLISHER_HEADERS = [
+  '출판사',
+  '발행처',
+  '발행자',
+  '출판사명',
+  '출판',
+  '발행기관',
+  'publisher',
+];
+const ISBN_HEADERS = [
+  'isbn',
+  'isbn13',
+  'isbn10',
+  'isbn-13',
+  'isbn-10',
+  '표준부호',
+  '국제표준도서번호',
+  '표준번호',
+];
+const PRICE_HEADERS = ['정가', '가격', '단가', '도서가격', '구입가격', '금액', 'price', 'cost'];
 
 function normalizeHeader(header: string): string {
   return header.replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[\s_-]/g, '');

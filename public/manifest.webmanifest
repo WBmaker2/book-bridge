@@ -1,0 +1,19 @@
+{
+  "name": "BookBridge — 학교 도서관·학급문고 신간 도서 교과 연계 & 독후활동지",
+  "short_name": "BookBridge",
+  "description": "학교 도서관·학급문고 신간 도서 검토, KDC 균형, 심의서(.hwpx), 게시판 QR 카드, 독후활동지·온책읽기 통합 스튜디오",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F9F7F2",
+  "theme_color": "#1B5E4B",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

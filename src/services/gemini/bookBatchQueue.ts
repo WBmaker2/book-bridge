@@ -5,6 +5,7 @@ import type {
   ReviewConfig,
 } from '../../types/bookBridge';
 import { buildBookCacheKey } from '../csv/bookDeduplicator';
+import { enrichBatchWithPublicCatalog } from '../catalog/publicCatalogClient';
 import { bookCacheDb, type BookCacheAdapter } from '../storage/bookCacheDb';
 import {
   formatGeminiError,
@@ -22,6 +23,8 @@ export interface BatchQueueOptions {
   books: BookInputRow[];
   config: ReviewConfig;
   apiKey?: string;
+  data4LibraryKey?: string;
+  enablePublicCatalogEnrichment?: boolean;
   cache?: BookCacheAdapter;
   executor?: BatchReviewExecutor;
   maxConcurrency?: number;
@@ -86,6 +89,8 @@ export async function runBookReviewBatchQueue(
     books,
     config,
     apiKey = '',
+    data4LibraryKey = '',
+    enablePublicCatalogEnrichment = true,
     cache = bookCacheDb,
     maxConcurrency = 2,
     baseRetryDelayMs = 1500,
@@ -97,11 +102,14 @@ export async function runBookReviewBatchQueue(
 
   const executor: BatchReviewExecutor =
     options.executor ??
-    ((batch, cfg) => {
+    (async (batch, cfg) => {
       if (!apiKey.trim()) {
         throw new Error('Google AI Studio API 키가 설정되지 않았습니다.');
       }
-      return runStage1BatchReview(apiKey.trim(), batch, cfg);
+      const catalogMap = enablePublicCatalogEnrichment
+        ? await enrichBatchWithPublicCatalog(batch, { data4LibraryKey })
+        : {};
+      return runStage1BatchReview(apiKey.trim(), batch, cfg, catalogMap);
     });
 
   const targetBooks = books.filter((b) => b.duplicateStatus === 'UNIQUE');

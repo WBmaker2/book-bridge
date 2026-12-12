@@ -13,13 +13,17 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
-import { isLowerElementaryGrade } from '../../services/gemini/worksheetGenerator';
+import {
+  BILINGUAL_LANGUAGE_LABELS,
+  isLowerElementaryGrade,
+} from '../../services/gemini/worksheetGenerator';
 import {
   buildStudentWorksheetHwpx,
   buildTeacherGuideHwpx,
   triggerBinaryDownload,
 } from '../../services/hwpx/readingWorksheetHwpxBuilder';
 import type {
+  BilingualLanguage,
   BookInputRow,
   BookReviewResult,
   CommitteeDecision,
@@ -46,10 +50,12 @@ interface ReadingWorksheetTabProps {
     targetGrade: TargetGradeGroup,
     style: WorksheetStyle,
     forceOfflineTemplate?: boolean,
+    bilingualLanguage?: BilingualLanguage,
   ) => Promise<ReadingWorksheet | null>;
   onGenerateBatchSelected: (
     targetGrade: TargetGradeGroup,
     style: WorksheetStyle,
+    bilingualLanguage?: BilingualLanguage,
   ) => Promise<void>;
   onUpdateWorksheet: (
     bookId: string,
@@ -122,6 +128,7 @@ export function ReadingWorksheetTab({
   const [activeBookId, setActiveBookId] = useState<string>('');
   const [targetGrade, setTargetGrade] = useState<TargetGradeGroup>(defaultGrade);
   const [activityStyle, setActivityStyle] = useState<WorksheetStyle>('CURRICULUM');
+  const [bilingualLanguage, setBilingualLanguage] = useState<BilingualLanguage>('NONE');
   const [sheetView, setSheetView] = useState<'STUDENT' | 'TEACHER'>('STUDENT');
   const [exportingKind, setExportingKind] = useState<'STUDENT' | 'TEACHER' | null>(null);
 
@@ -210,7 +217,7 @@ export function ReadingWorksheetTab({
           <button
             type="button"
             disabled={generatingIds.length > 0 || selectedBooks.length === 0}
-            onClick={() => void onGenerateBatchSelected(targetGrade, activityStyle)}
+            onClick={() => void onGenerateBatchSelected(targetGrade, activityStyle, bilingualLanguage)}
             className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--color-emerald-soft)] px-3 py-2 text-xs font-semibold text-[var(--color-emerald)] transition hover:bg-[#D7EBE2] disabled:cursor-not-allowed disabled:opacity-45"
           >
             {generatingIds.length > 0 ? (
@@ -376,6 +383,26 @@ export function ReadingWorksheetTab({
                   ))}
                 </div>
               </div>
+              <div>
+                <label
+                  htmlFor="ws-bilingual-select"
+                  className="block text-[11px] font-semibold text-[var(--color-ink-muted)]"
+                >
+                  다문화 이중언어 병기
+                </label>
+                <select
+                  id="ws-bilingual-select"
+                  value={bilingualLanguage}
+                  onChange={(e) => setBilingualLanguage(e.target.value as BilingualLanguage)}
+                  className="mt-1 rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-paper)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)]"
+                >
+                  {(Object.keys(BILINGUAL_LANGUAGE_LABELS) as BilingualLanguage[]).map((lang) => (
+                    <option key={lang} value={lang}>
+                      {BILINGUAL_LANGUAGE_LABELS[lang]}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -383,7 +410,15 @@ export function ReadingWorksheetTab({
                 <button
                   type="button"
                   disabled={isGeneratingActive}
-                  onClick={() => void onGenerateOne(activeBook.id, targetGrade, activityStyle, false)}
+                  onClick={() =>
+                    void onGenerateOne(
+                      activeBook.id,
+                      targetGrade,
+                      activityStyle,
+                      false,
+                      bilingualLanguage,
+                    )
+                  }
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-emerald)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--color-emerald-dark)] disabled:opacity-50"
                 >
                   {isGeneratingActive ? (
@@ -477,7 +512,15 @@ export function ReadingWorksheetTab({
               <button
                 type="button"
                 disabled={isGeneratingActive}
-                onClick={() => void onGenerateOne(activeBook.id, targetGrade, activityStyle, false)}
+                onClick={() =>
+                  void onGenerateOne(
+                    activeBook.id,
+                    targetGrade,
+                    activityStyle,
+                    false,
+                    bilingualLanguage,
+                  )
+                }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-emerald)] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[var(--color-emerald-dark)]"
               >
                 {isGeneratingActive ? (
@@ -493,7 +536,15 @@ export function ReadingWorksheetTab({
                 <button
                   type="button"
                   disabled={isGeneratingActive}
-                  onClick={() => void onGenerateOne(activeBook.id, targetGrade, activityStyle, true)}
+                  onClick={() =>
+                    void onGenerateOne(
+                      activeBook.id,
+                      targetGrade,
+                      activityStyle,
+                      true,
+                      bilingualLanguage,
+                    )
+                  }
                   className="rounded-xl border border-[var(--color-line-strong)] bg-[var(--color-paper)] px-4 py-2.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-linen)]"
                 >
                   로컬 기본 템플릿으로 바로 시작
@@ -586,6 +637,20 @@ export function ReadingWorksheetTab({
                         isLowerGrade ? 'text-base' : 'text-sm'
                       }`}
                     />
+                    {activeWorksheet.beforeReadingTranslation && (
+                      <input
+                        type="text"
+                        value={activeWorksheet.beforeReadingTranslation}
+                        onChange={(e) =>
+                          onUpdateWorksheet(activeBook.id, (prev) => ({
+                            ...prev,
+                            beforeReadingTranslation: e.target.value,
+                          }))
+                        }
+                        aria-label="읽기 전 발문 외국어 병기"
+                        className="w-full rounded bg-transparent px-2 py-0.5 text-xs italic text-[var(--color-ink-muted)] focus:bg-[var(--color-paper)]"
+                      />
+                    )}
                     <div className="h-20 rounded-lg border border-[#64748B] bg-white" />
                   </div>
 
@@ -670,6 +735,21 @@ export function ReadingWorksheetTab({
                                 isLowerGrade ? 'text-base' : 'text-sm'
                               }`}
                             />
+                            {q.translatedQuestion && (
+                              <input
+                                type="text"
+                                value={q.translatedQuestion}
+                                onChange={(e) =>
+                                  onUpdateWorksheet(activeBook.id, (prev) => {
+                                    const next = [...prev.afterReadingQuestions];
+                                    next[idx] = { ...next[idx], translatedQuestion: e.target.value };
+                                    return { ...prev, afterReadingQuestions: next };
+                                  })
+                                }
+                                aria-label={`핵심 질문 ${idx + 1} 외국어 병기`}
+                                className="w-full rounded px-2 py-0.5 text-xs italic text-[var(--color-ink-muted)] focus:bg-[var(--color-paper)]"
+                              />
+                            )}
                             <input
                               type="text"
                               value={q.guidanceHint}
@@ -773,6 +853,23 @@ export function ReadingWorksheetTab({
                         isLowerGrade ? 'text-sm' : 'text-xs'
                       }`}
                     />
+                    {activeWorksheet.creativeActivity.translatedInstruction && (
+                      <input
+                        type="text"
+                        value={activeWorksheet.creativeActivity.translatedInstruction}
+                        onChange={(e) =>
+                          onUpdateWorksheet(activeBook.id, (prev) => ({
+                            ...prev,
+                            creativeActivity: {
+                              ...prev.creativeActivity,
+                              translatedInstruction: e.target.value,
+                            },
+                          }))
+                        }
+                        aria-label="창의 활동 외국어 병기"
+                        className="w-full rounded px-2 py-0.5 text-xs italic text-[var(--color-ink-muted)] focus:bg-[var(--color-paper)]"
+                      />
+                    )}
                     <div
                       className={`flex items-start justify-center rounded-xl border-2 border-dashed border-[var(--color-emerald)]/70 bg-white pt-4 ${
                         isLowerGrade ? 'h-56' : 'h-48'

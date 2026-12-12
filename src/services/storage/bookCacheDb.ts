@@ -1,5 +1,9 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { BookReviewResult, WorkspaceSessionSnapshot } from '../../types/bookBridge';
+import type {
+  BookReviewResult,
+  SemesterArchiveRecord,
+  WorkspaceSessionSnapshot,
+} from '../../types/bookBridge';
 
 interface BookBridgeDbSchema extends DBSchema {
   bookReviews: {
@@ -14,20 +18,28 @@ interface BookBridgeDbSchema extends DBSchema {
     key: string;
     value: WorkspaceSessionSnapshot;
   };
+  semesterArchives: {
+    key: string;
+    value: SemesterArchiveRecord;
+  };
 }
 
 const DB_NAME = 'book-bridge-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const ACTIVE_SESSION_ID = 'active-workspace';
 
 export interface BookCacheAdapter {
   getCachedReview(cacheKey: string): Promise<BookReviewResult | null>;
   setCachedReview(cacheKey: string, review: BookReviewResult): Promise<void>;
+  deleteCachedReview?(cacheKey: string): Promise<void>;
   clearReviewCache(): Promise<void>;
   getCacheCount(): Promise<number>;
   saveSession(snapshot: Omit<WorkspaceSessionSnapshot, 'id' | 'updatedAt'>): Promise<void>;
   loadSession(): Promise<WorkspaceSessionSnapshot | null>;
   clearSession(): Promise<void>;
+  saveSemesterArchive?(record: SemesterArchiveRecord): Promise<void>;
+  listSemesterArchives?(): Promise<SemesterArchiveRecord[]>;
+  deleteSemesterArchive?(id: string): Promise<void>;
 }
 
 /**
@@ -35,6 +47,7 @@ export interface BookCacheAdapter {
  */
 export function createMemoryBookCacheAdapter(): BookCacheAdapter {
   const reviews = new Map<string, BookReviewResult>();
+  const archives = new Map<string, SemesterArchiveRecord>();
   let session: WorkspaceSessionSnapshot | null = null;
 
   return {
@@ -43,6 +56,9 @@ export function createMemoryBookCacheAdapter(): BookCacheAdapter {
     },
     async setCachedReview(cacheKey, review) {
       reviews.set(cacheKey, { ...review, cachedAt: new Date().toISOString() });
+    },
+    async deleteCachedReview(cacheKey) {
+      reviews.delete(cacheKey);
     },
     async clearReviewCache() {
       reviews.clear();
@@ -63,6 +79,17 @@ export function createMemoryBookCacheAdapter(): BookCacheAdapter {
     async clearSession() {
       session = null;
     },
+    async saveSemesterArchive(record) {
+      archives.set(record.id, record);
+    },
+    async listSemesterArchives() {
+      return Array.from(archives.values()).sort((a, b) =>
+        b.semesterLabel.localeCompare(a.semesterLabel, 'ko'),
+      );
+    },
+    async deleteSemesterArchive(id) {
+      archives.delete(id);
+    },
   };
 }
 
@@ -77,6 +104,9 @@ function getDb(): Promise<IDBPDatabase<BookBridgeDbSchema>> {
         }
         if (!db.objectStoreNames.contains('sessions')) {
           db.createObjectStore('sessions', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('semesterArchives')) {
+          db.createObjectStore('semesterArchives', { keyPath: 'id' });
         }
       },
     });
@@ -114,6 +144,16 @@ export const bookCacheDb: BookCacheAdapter = {
       });
     } catch {
       await memoryFallback.setCachedReview(cacheKey, review);
+    }
+  },
+
+  async deleteCachedReview(cacheKey: string): Promise<void> {
+    if (!hasIndexedDb()) return memoryFallback.deleteCachedReview?.(cacheKey);
+    try {
+      const db = await getDb();
+      await db.delete('bookReviews', cacheKey);
+    } catch {
+      await memoryFallback.deleteCachedReview?.(cacheKey);
     }
   },
 
@@ -168,6 +208,37 @@ export const bookCacheDb: BookCacheAdapter = {
       await db.delete('sessions', ACTIVE_SESSION_ID);
     } catch {
       await memoryFallback.clearSession();
+    }
+  },
+
+  async saveSemesterArchive(record: SemesterArchiveRecord): Promise<void> {
+    if (!hasIndexedDb()) return memoryFallback.saveSemesterArchive?.(record);
+    try {
+      const db = await getDb();
+      await db.put('semesterArchives', record);
+    } catch {
+      await memoryFallback.saveSemesterArchive?.(record);
+    }
+  },
+
+  async listSemesterArchives(): Promise<SemesterArchiveRecord[]> {
+    if (!hasIndexedDb()) return (await memoryFallback.listSemesterArchives?.()) ?? [];
+    try {
+      const db = await getDb();
+      const all = await db.getAll('semesterArchives');
+      return all.sort((a, b) => b.semesterLabel.localeCompare(a.semesterLabel, 'ko'));
+    } catch {
+      return (await memoryFallback.listSemesterArchives?.()) ?? [];
+    }
+  },
+
+  async deleteSemesterArchive(id: string): Promise<void> {
+    if (!hasIndexedDb()) return memoryFallback.deleteSemesterArchive?.(id);
+    try {
+      const db = await getDb();
+      await db.delete('semesterArchives', id);
+    } catch {
+      await memoryFallback.deleteSemesterArchive?.(id);
     }
   },
 };

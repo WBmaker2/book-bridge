@@ -31,6 +31,8 @@ export type KdcMajorCode =
 
 export type WorksheetStyle = 'QUESTION' | 'CREATIVE' | 'CURRICULUM';
 
+export type BilingualLanguage = 'NONE' | 'EN' | 'ZH' | 'VI' | 'RU';
+
 export type CreativeBoxType = 'DRAW_AND_WRITE' | 'LETTER' | 'ALT_ENDING' | 'MINDMAP' | 'ESSAY';
 
 export interface BookInputRow {
@@ -76,12 +78,15 @@ export interface BookReviewResult {
   sourceCitations: UrlCitation[];
   kdcCode?: KdcMajorCode;
   kdcLabel?: string;
+  coverImageUrl?: string;
+  catalogEnriched?: boolean;
   cachedAt?: string;
   fromCache?: boolean;
 }
 
 export interface AfterReadingQuestion {
   question: string;
+  translatedQuestion?: string;
   guidanceHint: string;
   boxHeightLines: number;
 }
@@ -89,6 +94,7 @@ export interface AfterReadingQuestion {
 export interface CreativeActivity {
   title: string;
   instruction: string;
+  translatedInstruction?: string;
   boxType: CreativeBoxType;
 }
 
@@ -103,7 +109,9 @@ export interface ReadingWorksheet {
   worksheetTitle: string;
   targetGrade: TargetGradeGroup;
   activityStyle: WorksheetStyle;
+  bilingualLanguage?: BilingualLanguage;
   beforeReadingPrompt: string;
+  beforeReadingTranslation?: string;
   duringReadingPrompts: string[];
   afterReadingQuestions: AfterReadingQuestion[];
   creativeActivity: CreativeActivity;
@@ -183,6 +191,22 @@ export interface BatchProgressState {
   errorMessage?: string;
 }
 
+export interface SemesterArchiveRecord {
+  id: string;
+  semesterLabel: string;
+  savedAt: string;
+  schoolName: string;
+  selectedTitleCount: number;
+  totalCopyCount: number;
+  listPriceTotal: number;
+  discountedTotal: number;
+  discountRatePercent: number;
+  targetBudget: number;
+  kdcCounts: Partial<Record<KdcMajorCode, number>>;
+  gradeCounts: Record<string, number>;
+  sampleTitles: string[];
+}
+
 export interface WorkspaceSessionSnapshot {
   id: string;
   updatedAt: string;
@@ -194,6 +218,7 @@ export interface WorkspaceSessionSnapshot {
   worksheets: Record<string, ReadingWorksheet>;
   oneBookPackages?: Record<string, OneBookPackage>;
   cardQuotes?: Record<string, string>;
+  cardCovers?: Record<string, string>;
   budgetSettings?: BudgetSettings;
   sessionSearchCalls: number;
 }

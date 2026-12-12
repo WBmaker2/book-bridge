@@ -16,6 +16,7 @@ import type {
   UrlCitation,
 } from '../../types/bookBridge';
 import { getKdcMeta, resolveBookKdc } from '../kdc/kdcClassifier';
+import type { PublicCatalogMetadata } from '../catalog/publicCatalogClient';
 
 export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
@@ -258,15 +259,22 @@ function resolveCitationsForBook(
   return Array.from(deduped.values()).slice(0, 4);
 }
 
-export function buildStage1BatchPrompt(batch: BookInputRow[], config: ReviewConfig): string {
+export function buildStage1BatchPrompt(
+  batch: BookInputRow[],
+  config: ReviewConfig,
+  catalogMap: Record<string, PublicCatalogMetadata> = {},
+): string {
   const gradeText =
     config.targetGrades.length > 0 ? config.targetGrades.join(', ') : `${config.schoolLevel} 전체`;
 
   const bookLines = batch
-    .map(
-      (b, i) =>
-        `${i + 1}. [${b.id}] 도서명: ${b.title} / 저자: ${b.author || '미상'} / 출판사: ${b.publisher || '미상'} / ISBN: ${b.normalizedIsbn || b.isbn || '없음'}`,
-    )
+    .map((b, i) => {
+      const cat = catalogMap[b.id];
+      const catHint = cat
+        ? ` | [공공서지확인: ${cat.source}${cat.classNoRaw ? ` KDC:${cat.classNoRaw}` : ''}${cat.publicationYear ? ` (${cat.publicationYear})` : ''}]`
+        : '';
+      return `${i + 1}. [${b.id}] 도서명: ${b.title} / 저자: ${b.author || cat?.author || '미상'} / 출판사: ${b.publisher || cat?.publisher || '미상'} / ISBN: ${b.normalizedIsbn || b.isbn || '없음'}${catHint}`;
+    })
     .join('\n');
 
   return `당신은 대한민국 학교 도서관 도서선정위원회를 지원하는 베테랑 사서교사입니다.
@@ -292,9 +300,10 @@ export async function runStage1BatchReview(
   apiKey: string,
   batch: BookInputRow[],
   config: ReviewConfig,
+  catalogMap: Record<string, PublicCatalogMetadata> = {},
 ): Promise<Stage1BatchApiResult> {
   const ai = new GoogleGenAI({ apiKey });
-  const prompt = buildStage1BatchPrompt(batch, config);
+  const prompt = buildStage1BatchPrompt(batch, config, catalogMap);
 
   const interaction = (await ai.interactions.create({
     model: GEMINI_MODEL,
@@ -345,14 +354,17 @@ export async function runStage1BatchReview(
       matched.verificationStatus,
     );
 
+    const catalogMeta = catalogMap[book.id];
     const kdcMeta = isNotFound
       ? undefined
-      : matched.kdcCode
-        ? getKdcMeta(matched.kdcCode)
-        : resolveBookKdc(book, {
-            summary: matched.summary,
-            curriculumLinks: matched.curriculumLinks,
-          });
+      : catalogMeta?.kdcCode
+        ? getKdcMeta(catalogMeta.kdcCode)
+        : matched.kdcCode
+          ? getKdcMeta(matched.kdcCode)
+          : resolveBookKdc(book, {
+              summary: matched.summary,
+              curriculumLinks: matched.curriculumLinks,
+            });
 
     return {
       bookId: book.id,
@@ -367,6 +379,8 @@ export async function runStage1BatchReview(
       sourceCitations: citations,
       kdcCode: kdcMeta?.code,
       kdcLabel: kdcMeta?.shortLabel,
+      coverImageUrl: isNotFound ? undefined : catalogMeta?.coverImageUrl,
+      catalogEnriched: Boolean(catalogMeta),
       fromCache: false,
     };
   });

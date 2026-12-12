@@ -1,21 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   BookOpenCheck,
   CalendarRange,
+  Check,
+  Copy,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Grid3x3,
   HelpCircle,
   Loader2,
   Printer,
+  QrCode,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   buildOneBookUnitQuizHwpx,
   buildReadingBingoHwpx,
 } from '../../services/hwpx/oneBookHwpxBuilder';
 import { triggerHwpxBinaryDownload } from '../../services/hwpx/hwpxPackager';
+import { generateQrSvgString } from '../../services/qr/qrCodeGenerator';
+import { buildStudentPlayShareUrl } from '../../services/share/studentShareCodec';
 import type {
   BookInputRow,
   BookReviewResult,
@@ -62,6 +69,47 @@ export function OneBookProjectStudio({
   const [subView, setSubView] = useState<SubView>('SESSIONS');
   const [showQuizAnswers, setShowQuizAnswers] = useState(true);
   const [exporting, setExporting] = useState<'UNIT' | 'BINGO' | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareUrl, setShareUrl] = useState('');
+  const [shareQrSvg, setShareQrSvg] = useState('');
+  const [copiedShare, setCopiedShare] = useState(false);
+  const shareDialogRef = useRef<HTMLDialogElement | null>(null);
+  const shareTitleId = useId();
+
+  useEffect(() => {
+    const dialog = shareDialogRef.current;
+    if (!dialog) return;
+    if (shareOpen && !dialog.open) dialog.showModal();
+    else if (!shareOpen && dialog.open) dialog.close();
+  }, [shareOpen]);
+
+  useEffect(() => {
+    const dialog = shareDialogRef.current;
+    if (!dialog) return;
+    const onClose = () => {
+      dialog.returnValue = '';
+      setShareOpen(false);
+    };
+    dialog.addEventListener('close', onClose);
+    return () => dialog.removeEventListener('close', onClose);
+  }, []);
+
+  const handleOpenStudentShare = async () => {
+    if (!pkg) return;
+    try {
+      const url = await buildStudentPlayShareUrl(book, pkg);
+      const svg = await generateQrSvgString(url, '#1B5E4B');
+      setShareUrl(url);
+      setShareQrSvg(svg);
+      setCopiedShare(false);
+      setShareOpen(true);
+    } catch (err) {
+      onNotify(
+        `학생 공유 QR 생성 오류: ${err instanceof Error ? err.message : String(err)}`,
+        'error',
+      );
+    }
+  };
 
   const handleDownloadUnitQuiz = async () => {
     if (!pkg) return;
@@ -209,6 +257,14 @@ export function OneBookProjectStudio({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleOpenStudentShare()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-emerald)] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--color-emerald-dark)]"
+              >
+                <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                학생 QR 퀴즈·빙고 공유
+              </button>
               <button
                 type="button"
                 disabled={exporting !== null}
@@ -540,6 +596,92 @@ export function OneBookProjectStudio({
           </div>
         </div>
       )}
+
+      {/* 학생 참여형 QR 공유 네이티브 <dialog> */}
+      <dialog
+        ref={shareDialogRef}
+        aria-labelledby={shareTitleId}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        className="w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-[var(--color-line-strong)] bg-[var(--color-ivory)] p-0 text-[var(--color-ink)] shadow-2xl"
+      >
+        <div className="flex items-start justify-between border-b border-[var(--color-line)] bg-[var(--color-linen)] px-6 py-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-emerald-soft)] text-[var(--color-emerald)]">
+              <QrCode className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 id={shareTitleId} className="text-base font-bold text-[var(--color-ink)]">
+                학생 참여형 QR 독서 퀴즈 · 빙고 공유
+              </h1>
+              <p className="text-xs text-[var(--color-ink-muted)]">
+                서버 없이 태블릿·스마트폰에서 바로 퀴즈를 풀고 빙고를 체크합니다.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => shareDialogRef.current?.close()}
+            aria-label="공유 창 닫기"
+            className="rounded-lg p-1.5 text-[var(--color-ink-muted)] hover:bg-white hover:text-[var(--color-ink)]"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-6 text-center">
+          <p className="font-serif text-sm font-bold text-[var(--color-ink)]">
+            『{book.title}』 독서 놀이터 QR
+          </p>
+          {shareQrSvg && (
+            <div className="mx-auto flex h-56 w-56 items-center justify-center rounded-2xl border border-[var(--color-line-strong)] bg-white p-4 shadow-xs">
+              <div
+                className="h-full w-full"
+                dangerouslySetInnerHTML={{ __html: shareQrSvg }}
+              />
+            </div>
+          )}
+          <p className="text-xs text-[var(--color-ink-muted)]">
+            칠판 TV에 띄워 학생들이 스캔하거나, 학급 게시판에 링크를 공유하세요.
+          </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(shareUrl);
+                  setCopiedShare(true);
+                  onNotify('학생 참여용 링크를 클립보드에 복사했습니다.', 'success');
+                } catch {
+                  onNotify('클립보드 복사에 실패했습니다.', 'warning');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-line-strong)] bg-white px-3.5 py-2 text-xs font-semibold text-[var(--color-ink)] hover:border-[var(--color-emerald)] hover:text-[var(--color-emerald)]"
+            >
+              {copiedShare ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[var(--color-emerald)]" aria-hidden="true" />
+                  링크 복사됨
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  참여 링크 복사
+                </>
+              )}
+            </button>
+            <a
+              href={shareUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-emerald)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--color-emerald-dark)]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              학생 화면 새 탭에서 미리보기
+            </a>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }
