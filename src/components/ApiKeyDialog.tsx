@@ -12,12 +12,13 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { loadPublicPcMode } from '../services/storage/apiKeyStorage';
 
 interface ApiKeyDialogProps {
   open: boolean;
   onClose: () => void;
   apiKey: string;
-  onSaveApiKey: (key: string) => void;
+  onSaveApiKey: (key: string, publicPc?: boolean) => void;
   data4LibraryKey: string;
   onSaveData4LibraryKey: (key: string) => void;
   cacheCount: number;
@@ -44,11 +45,13 @@ export function ApiKeyDialog({
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const titleId = useId();
   const [draftKey, setDraftKey] = useState(apiKey);
+  const [publicPc, setPublicPc] = useState(loadPublicPcMode);
   const [draftD4lKey, setDraftD4lKey] = useState(data4LibraryKey);
   const [showKey, setShowKey] = useState(false);
 
   useEffect(() => {
     setDraftKey(apiKey);
+    setPublicPc(loadPublicPcMode());
     setDraftD4lKey(data4LibraryKey);
   }, [apiKey, data4LibraryKey, open]);
 
@@ -108,7 +111,7 @@ export function ApiKeyDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveApiKey(draftKey);
+    onSaveApiKey(draftKey, publicPc);
     if (draftD4lKey !== data4LibraryKey) {
       onSaveData4LibraryKey(draftD4lKey);
     }
@@ -189,6 +192,21 @@ export function ApiKeyDialog({
             </a>
           </div>
         </div>
+
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--color-line)] bg-[var(--color-paper)] p-3">
+          <input
+            type="checkbox"
+            checked={publicPc}
+            onChange={(e) => setPublicPc(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-emerald)]"
+          />
+          <span className="text-xs">
+            <strong className="text-[var(--color-ink)]">공용 PC (창을 닫으면 Gemini API 키 자동 삭제)</strong>
+            <span className="mt-0.5 block text-[11px] text-[var(--color-ink-muted)]">
+              체크하지 않으면 이 브라우저에 키를 계속 기억합니다.
+            </span>
+          </span>
+        </label>
 
         {/* 도서관 정보나루 공공 서지 API Key (선택) */}
         <div className="space-y-1.5 rounded-xl border border-[var(--color-line)] bg-[var(--color-paper)] p-3.5">
