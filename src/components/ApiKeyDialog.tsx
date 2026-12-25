@@ -176,7 +176,7 @@ export function ApiKeyDialog({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-emerald)]" aria-hidden="true" />
-              키는 현재 브라우저에만 보관됩니다.
+              키는 현재 창에만 보관되고 창을 닫으면 지워집니다.
             </span>
             <a
               href="https://aistudio.google.com/apikey"

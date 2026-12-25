@@ -27,6 +27,7 @@ import {
 } from '../services/csv/bookDeduplicator';
 import { downloadReviewCommitteeCsv } from '../services/csv/reviewCsvExporter';
 import { enrichBatchWithPublicCatalog } from '../services/catalog/publicCatalogClient';
+import { loadGeminiApiKey, saveGeminiApiKey } from '../services/storage/apiKeyStorage';
 import { runBookReviewBatchQueue } from '../services/gemini/bookBatchQueue';
 import { formatGeminiError, runStage1BatchReview } from '../services/gemini/geminiClient';
 import {
@@ -63,7 +64,6 @@ import type {
   WorksheetStyle,
 } from '../types/bookBridge';
 
-const API_KEY_STORAGE = 'book_bridge_gemini_api_key';
 const D4L_KEY_STORAGE = 'book_bridge_d4l_auth_key';
 
 const DEFAULT_CONFIG: ReviewConfig = {
@@ -91,13 +91,7 @@ export interface ToastNotice {
 }
 
 export function useBookBridge() {
-  const [apiKey, setApiKeyState] = useState<string>(() => {
-    try {
-      return localStorage.getItem(API_KEY_STORAGE) ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const [apiKey, setApiKeyState] = useState<string>(loadGeminiApiKey);
   const [data4LibraryKey, setData4LibraryKeyState] = useState<string>(() => {
     try {
       return localStorage.getItem(D4L_KEY_STORAGE) ?? '';
@@ -278,17 +272,11 @@ export function useBookBridge() {
     (nextKey: string) => {
       const cleaned = nextKey.trim();
       setApiKeyState(cleaned);
-      try {
-        if (cleaned) {
-          localStorage.setItem(API_KEY_STORAGE, cleaned);
-        } else {
-          localStorage.removeItem(API_KEY_STORAGE);
-        }
-      } catch {
-        // ignore storage quota errors
-      }
+      saveGeminiApiKey(cleaned);
       showToast(
-        cleaned ? 'Google AI Studio API 키가 저장되었습니다.' : '저장된 API 키를 삭제했습니다.',
+        cleaned
+          ? 'Google AI Studio API 키를 저장했습니다. 창을 닫으면 자동으로 지워집니다.'
+          : '저장된 API 키를 삭제했습니다.',
         cleaned ? 'success' : 'info',
       );
     },
