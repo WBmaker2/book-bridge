@@ -269,14 +269,12 @@ export function useBookBridge() {
   );
 
   const setApiKey = useCallback(
-    (nextKey: string) => {
+    (nextKey: string, publicPc?: boolean) => {
       const cleaned = nextKey.trim();
       setApiKeyState(cleaned);
-      saveGeminiApiKey(cleaned);
+      saveGeminiApiKey(cleaned, publicPc);
       showToast(
-        cleaned
-          ? 'Google AI Studio API 키를 저장했습니다. 창을 닫으면 자동으로 지워집니다.'
-          : '저장된 API 키를 삭제했습니다.',
+        cleaned ? 'Google AI Studio API 키가 저장되었습니다.' : '저장된 API 키를 삭제했습니다.',
         cleaned ? 'success' : 'info',
       );
     },
